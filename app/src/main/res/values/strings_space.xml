@@ -87,6 +87,10 @@
     <string name="space_onb_s2">Tap an app here to open its second copy; long-press for options</string>
     <string name="space_onb_s3">Lock, hide or put apps on your home screen</string>
     <string name="space_onb_later">Later</string>
+    <string name="wn_mp100_1">New home: the parallel space. Add apps and use a second account of them inside Mi Parallel, without installing anything.</string>
+    <string name="wn_mp100_2">As many spaces as you like, each with its own name, colour and accounts.</string>
+    <string name="wn_mp100_3">Long-press an app for shortcut, lock, hide, fake location, clear data and more. Google services can be added to a space.</string>
+    <string name="wn_mp100_4">Clone as separate app keeps every Mi Cloner feature: name, icon, device profile, locks, backups and more.</string>
     <plurals name="space_app_count">
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>

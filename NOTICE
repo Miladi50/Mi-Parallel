@@ -1,5 +1,19 @@
-Mi Cloner
+Mi Parallel (based on Mi Cloner 2.2.1 by the same author)
 Copyright (c) 2026 Milad. All rights reserved.
+
+Parallel-space runtime (modules bcore/, black-reflection/, black-compiler/), Apache-2.0:
+- NewBlackbox — https://github.com/ALEX5402/NewBlackbox, Apache-2.0, based on BlackBox by niunaijun
+  (https://github.com/FBlackBox/BlackBox, Copyright 2022 BlackBox, Apache-2.0). Adapted for Mi Parallel: remote log
+  upload (LogSender) and the main-process logcat dump were disabled; build moved to the Kotlin DSL / AGP 9.
+  Original copyright notices are kept in the adapted files.
+- Dobby (jmpews) — https://github.com/jmpews/Dobby, Apache-2.0 (prebuilt static library in bcore/src/main/cpp/Dobby).
+- xDL (HexHacking) — https://github.com/hexhacking/xDL, MIT (bcore/src/main/cpp/xdl).
+- FreeReflection (tiann) — https://github.com/tiann/FreeReflection, MIT (dependency).
+- toml4j (moandjiezana) — https://github.com/mwanji/toml4j, MIT (dependency).
+- JavaPoet (Square) — Apache-2.0, and Google AutoService — Apache-2.0 (annotation processor at build time only).
+Studied for docs/research-parallel.md, no code copied: VirtualApp / VirtualXposed (GPL-3.0), Island / Insular
+(Apache-2.0), Shelter (GPL-3.0), Parallel Space, Dual Space, App Cloner.
+
 
 This product includes software developed by third parties under the Apache License, Version 2.0
 (http://www.apache.org/licenses/LICENSE-2.0). Their copyright notices are kept in the adapted files.

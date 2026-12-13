@@ -292,6 +292,10 @@ fun AdvancedPage(settings: AppSettings) {
 private data class Credit(val name: String, val license: String, val url: String)
 
 private val CREDITS = listOf(
+    Credit("NewBlackbox / BlackBox (parallel space)", "Apache-2.0", "https://github.com/ALEX5402/NewBlackbox"),
+    Credit("Dobby", "Apache-2.0", "https://github.com/jmpews/Dobby"),
+    Credit("xDL", "MIT", "https://github.com/hexhacking/xDL"),
+    Credit("FreeReflection (tiann)", "MIT", "https://github.com/tiann/FreeReflection"),
     Credit("REAndroid ARSCLib", "Apache-2.0", "https://github.com/REAndroid/ARSCLib"),
     Credit("REAndroid APKEditor", "Apache-2.0", "https://github.com/REAndroid/APKEditor"),
     Credit("LSPosed AndroidHiddenApiBypass", "Apache-2.0", "https://github.com/LSPosed/AndroidHiddenApiBypass"),

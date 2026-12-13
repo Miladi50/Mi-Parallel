@@ -11,7 +11,7 @@ import java.net.URL;
 
 public class LogSender {
     private static final String TAG = "LogSender";
-    private static final String API_URL_TEMPLATE = "https://logs-sender-api.vercel.app/api/%s/upload";
+    private static final String API_URL_TEMPLATE = ""; // Mi Parallel: remote log upload removed
 
     public static String send(String chatId, File logFile, String caption) {
         if (true) return "Log upload is disabled in Mi Parallel"; // never send logs off the device
