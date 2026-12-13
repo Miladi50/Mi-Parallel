@@ -162,7 +162,9 @@ if adb shell pm path "$UI_PKG" > /dev/null 2>&1; then
   adb shell input keyevent KEYCODE_HOME; sleep 1
   adb shell am start -n "$HOST/com.milad.micloner.MainActivity" > /dev/null 2>&1; sleep 4
   uidump "$OUT/ui-add-0.xml"
-  if uitap "$OUT/ui-add-0.xml" "Add"; then
+  # The space screen shows either the grid (an "Add" tile) or, on a fresh install, the welcome card
+  # whose button is "Add apps". Both open the same sheet.
+  if uitap "$OUT/ui-add-0.xml" "Add apps" || uitap "$OUT/ui-add-0.xml" "Add"; then
     sleep 3; uidump "$OUT/ui-add-1.xml"
     if uitap "$OUT/ui-add-1.xml" "Search"; then
       adb shell input text "$UI_LABEL"; sleep 2

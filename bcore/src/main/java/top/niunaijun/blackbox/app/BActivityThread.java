@@ -573,6 +573,11 @@ public class BActivityThread extends IBActivityThread.Stub {
                             "Application class " + applicationInfo.className + " could not be created (makeApplication returned null)",
                             new RuntimeException("makeApplication returned null"));
                 }
+                // Tell the launch UI the truth while we still have it. Without this the user only ever sees the
+                // downstream ClassNotFoundException from the activity (a packer's real classes were never
+                // decrypted), which says nothing about why the app refused to start.
+                SpaceLog.state("launch", packageName, getUserId(), "failed",
+                        makeAppCause != null ? String.valueOf(makeAppCause) : ("Application " + applicationInfo.className + " could not be created"));
                 Slog.w(TAG, "makeApplication returned null, attempting fallback creation");
                 
                 try {
