@@ -522,13 +522,37 @@ public class BActivityThread extends IBActivityThread.Stub {
             // the cause: a second call re-runs the guest's attachBaseContext and its System.loadLibrary, and
             // ART then only reports the degraded "JNI_OnLoad failed on a previous attempt" instead of the
             // true first failure, while re-triggering the protector's native side effects.
+            // Go through plain reflection on the FIRST attempt instead of the black-reflection wrapper: the
+            // wrapper reports a guest failure by returning null and discarding the exception, which hides the
+            // actual reason (a packer's native init aborting, a self-check throwing) and leaves nothing to log.
+            // InvocationTargetException.getCause() gives us the guest's own exception, raised exactly once.
             Throwable makeAppCause = null;
+            application = null;
             try {
-                application = BRLoadedApk.get(loadedApk).makeApplication(false, null);
+                // API 34+ renamed the real worker to makeApplicationInner; older platforms only have
+                // makeApplication. Try both, newest name first.
+                java.lang.reflect.Method mMake = null;
+                for (String name : new String[]{"makeApplicationInner", "makeApplication"}) {
+                    for (Class<?> k = loadedApk.getClass(); k != null && mMake == null; k = k.getSuperclass()) {
+                        try {
+                            mMake = k.getDeclaredMethod(name, boolean.class, Instrumentation.class);
+                        } catch (NoSuchMethodException ignored) {
+                        }
+                    }
+                    if (mMake != null) break;
+                }
+                if (mMake != null) {
+                    mMake.setAccessible(true);
+                    application = (Application) mMake.invoke(loadedApk, false, null);
+                } else {
+                    application = BRLoadedApk.get(loadedApk).makeApplication(false, null);
+                }
+            } catch (java.lang.reflect.InvocationTargetException ite) {
+                makeAppCause = ite.getCause() != null ? ite.getCause() : ite;
+                Slog.e(TAG, "Failed to makeApplication", makeAppCause);
             } catch (Throwable makeAppException) {
                 makeAppCause = makeAppException.getCause() != null ? makeAppException.getCause() : makeAppException;
                 Slog.e(TAG, "Failed to makeApplication", makeAppCause);
-                application = null;
             }
             
             
