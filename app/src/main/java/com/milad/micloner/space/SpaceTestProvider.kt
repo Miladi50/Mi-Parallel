@@ -22,6 +22,7 @@ import java.io.File
  *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method launch --arg <package>
  *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method state --arg <package>
  *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method events
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method fakecrash --arg <package>
  */
 class SpaceTestProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -78,6 +79,16 @@ class SpaceTestProvider : ContentProvider() {
                 "events" -> {
                     val f = File(SpaceLog.root(), "events.log")
                     out.putString("result", if (f.isFile) f.readLines().takeLast(extras?.getInt("lines", 80) ?: 80).joinToString("\n") else "none")
+                }
+                "fakecrash" -> {
+                    // writes a crash report like the runtime does and checks that CrashWatcher announced it
+                    val f = SpaceLog.crashFile(arg ?: "com.miladi.mptest.guest", user, "test", "Mi Parallel crash report (test)\n")
+                    var marked = false
+                    for (i in 0 until 30) {
+                        if (f != null && File(File(SpaceLog.root(), "state/notified"), f.name).isFile) { marked = true; break }
+                        Thread.sleep(100)
+                    }
+                    out.putString("result", "file=${f?.name} notified=$marked")
                 }
                 "uninstall" -> {
                     BlackBoxCore.get().uninstallPackageAsUser(arg, user)

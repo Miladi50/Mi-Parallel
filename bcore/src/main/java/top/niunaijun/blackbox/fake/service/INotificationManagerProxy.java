@@ -1,5 +1,7 @@
 package top.niunaijun.blackbox.fake.service;
 
+import top.niunaijun.blackbox.BlackBoxCore;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
@@ -43,7 +45,15 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-
+        // Mi Parallel 1.1: the space server (":black") is the host itself, not a guest. Its own notifications (crash
+        // alerts with "View log") go straight to the system instead of the virtual notification manager.
+        if (BlackBoxCore.get().isServerProcess()) {
+            try {
+                return method.invoke(getBase(), args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }
         MethodParameterUtils.replaceAllAppPkg(args);
         return super.invoke(proxy, method, args);
     }

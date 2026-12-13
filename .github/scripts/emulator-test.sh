@@ -74,6 +74,10 @@ for p in $PKGS; do
   i=$((i+1))
 done
 
+log "== crash notification"
+log "fakecrash: $(call fakecrash --arg "$GUEST")"
+adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.miladi.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
+
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
