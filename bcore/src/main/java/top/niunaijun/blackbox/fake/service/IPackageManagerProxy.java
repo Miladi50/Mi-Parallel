@@ -373,7 +373,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
-    // Mi Parallel (anti-detection): apps on Android 11+ read the install source through getInstallSourceInfo() and
+    // Mi Parallel (opt-in "Bypass detection", off by default): apps on Android 11+ read the install source through getInstallSourceInfo() and
     // check getInstallingPackageName() == "com.android.vending". Mutate the real result so it looks Play-installed.
     @ProxyMethod("getInstallSourceInfo")
     public static class GetInstallSourceInfo extends MethodHook {
@@ -386,6 +386,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 info = null;
             }
             if (info == null) return null;
+            if (!top.niunaijun.blackbox.core.env.AntiDetectConfig.isActiveInProcess()) return info;
             final String vending = "com.android.vending";
             for (String f : new String[]{"mInstallingPackageName", "mInitiatingPackageName"}) {
                 try {

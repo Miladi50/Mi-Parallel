@@ -9,20 +9,22 @@ import top.niunaijun.blackbox.utils.FileUtils;
 import top.niunaijun.blackbox.utils.Slog;
 
 /**
- * Mi Parallel: per-app "Bypass detection" (anti-virtualization hardening) setting.
+ * Mi Parallel: per-app "Bypass detection" setting.
  *
- * Hardening is ON by default for every guest; this file records only the packages the user turned it OFF for. It lives
- * in the engine's system dir (host internal storage), which every host-UID process — the app UI, the :black server and
- * every guest :pN process — can read, so the guest can decide at bind time without an IPC round-trip.
+ * 1.3: OFF by default. This file records only the packages the user turned it ON for (anti-detect-on.conf; the 1.2
+ * off-list file is ignored). The bypass is Java-level only (install source reported as Google Play); it never hooks
+ * libc, /proc, file IO or class loading. It lives in the engine's system dir, which every host-UID process can read,
+ * so the guest decides at bind time without an IPC round-trip.
  */
 public class AntiDetectConfig {
     private static final String TAG = "AntiDetect";
+    private static volatile boolean sActiveInProcess = false;
 
     private static File file() {
-        return new File(BEnvironment.getSystemDir(), "anti-detect-off.conf");
+        return new File(BEnvironment.getSystemDir(), "anti-detect-on.conf");
     }
 
-    private static synchronized Set<String> disabled() {
+    private static synchronized Set<String> enabledSet() {
         Set<String> set = new LinkedHashSet<>();
         try {
             File f = file();
@@ -39,16 +41,16 @@ public class AntiDetectConfig {
         return set;
     }
 
-    /** Hardening is on unless the package is explicitly in the off-list. */
+    /** Bypass is off unless the package is explicitly in the on-list. */
     public static synchronized boolean isEnabled(String packageName) {
-        if (packageName == null) return true;
-        return !disabled().contains(packageName);
+        if (packageName == null) return false;
+        return enabledSet().contains(packageName);
     }
 
     public static synchronized void setEnabled(String packageName, boolean enabled) {
         if (packageName == null) return;
-        Set<String> set = disabled();
-        boolean changed = enabled ? set.remove(packageName) : set.add(packageName);
+        Set<String> set = enabledSet();
+        boolean changed = enabled ? set.add(packageName) : set.remove(packageName);
         if (!changed) return;
         try {
             StringBuilder sb = new StringBuilder();
@@ -60,7 +62,16 @@ public class AntiDetectConfig {
         }
     }
 
-    public static synchronized Set<String> disabledPackages() {
-        return Collections.unmodifiableSet(disabled());
+    public static synchronized Set<String> enabledPackages() {
+        return Collections.unmodifiableSet(enabledSet());
+    }
+
+    /** Set by the guest process at bind time when the bypass is on for it. */
+    public static void markActiveInProcess(boolean active) {
+        sActiveInProcess = active;
+    }
+
+    public static boolean isActiveInProcess() {
+        return sActiveInProcess;
     }
 }

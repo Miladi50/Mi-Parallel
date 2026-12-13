@@ -123,8 +123,15 @@ fun spaceColor(i: Int): Color = SpacePalette[((i % SpacePalette.size) + SpacePal
 @Composable
 fun spaceTitle(s: SpaceInfo): String = s.name.ifBlank { stringResource(R.string.space_default_name, s.id + 1) }
 
-/** Opens an app inside its space through [SpaceLaunchActivity] (which also enforces the app lock). */
+/**
+ * Opens an app inside its space. 1.3: an unlocked app starts right from the grid with a progress ring on its icon (no
+ * full-screen splash); a locked app still goes through [SpaceLaunchActivity], which asks for the fingerprint first.
+ */
 fun launchInSpace(context: Context, store: SpaceStore, app: SpaceApp) {
+    if (!app.locked) {
+        store.launches.launch(app.packageName, app.userId)
+        return
+    }
     runCatching { context.startActivity(store.launchIntent(app.packageName, app.userId)) }
         .onFailure { Toast.makeText(context, R.string.space_launch_failed, Toast.LENGTH_LONG).show() }
 }
@@ -146,6 +153,9 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     val allApps by store.apps.collectAsState()
     val busy by store.busy.collectAsState()
     val jobs by store.queue.jobs.collectAsState()
+    val launching by store.launches.states.collectAsState()
+    var launchError by remember { mutableStateOf<SpaceApp?>(null) }
+    var addError by remember { mutableStateOf<com.milad.micloner.space.AddJob?>(null) }
     var selected by remember { mutableStateOf(store.selectedSpace) }
     if (spaces.isNotEmpty() && spaces.none { it.id == selected }) selected = spaces.first().id
     val space = spaces.firstOrNull { it.id == selected } ?: SpaceInfo(0, "", 0)
@@ -160,6 +170,13 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     var onboarding by remember { mutableStateOf(!store.onboardingDone) }
 
     LaunchedEffect(Unit) { store.refresh() }
+    // When every add finished fine, the rings already showed it on the icons: drop the summary card after a moment.
+    LaunchedEffect(jobs) {
+        if (jobs.isNotEmpty() && jobs.all { it.stage == com.milad.micloner.space.AddStage.DONE }) {
+            kotlinx.coroutines.delay(2500)
+            store.queue.clearFinished()
+        }
+    }
     LaunchedEffect(pickApk) { if (pickApk) { adding = true; onPickApkConsumed() } }
 
     Box(Modifier.fillMaxSize().background(c.background)) {
@@ -205,14 +222,36 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                 item(span = { GridItemSpan(maxLineSpan) }, key = "queue") { QueueCard(jobs, onClick = onShowProgress) }
             }
             if (store.available) {
+                val pkgsHere = apps.map { it.packageName }.toSet()
                 items(apps, key = { it.key }) { app ->
+                    val lk = com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)
+                    val l = launching[lk]
+                    val job = jobs.lastOrNull { it.userId == app.userId && it.packageName == app.packageName }
+                    val (rs, rp) = when {
+                        l != null && l.failed -> RingState.FAILED to 1f
+                        l != null -> RingState.WORKING to l.progress
+                        job != null && job.stage == com.milad.micloner.space.AddStage.DONE &&
+                            System.currentTimeMillis() - job.finishedAt < 2500 -> RingState.SUCCESS to 1f
+                        job != null && !job.stage.finished -> RingState.WORKING to job.stage.progress
+                        else -> RingState.NONE to 0f
+                    }
                     SpaceTile(
                         app = app,
                         ring = spaceColor(space.color),
+                        ringState = rs,
+                        ringProgress = rp,
                         modifier = Modifier.animateItem(),
-                        onClick = { launchInSpace(context, store, app) },
+                        onClick = {
+                            if (l != null && l.failed) launchError = app
+                            else if (l == null) launchInSpace(context, store, app)
+                        },
                         onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); optionsFor = app },
                     )
+                }
+                // apps still being added (or that failed) get a tile of their own with the ring around the icon
+                val pending = jobs.filter { it.userId == selected && it.stage != com.milad.micloner.space.AddStage.DONE && it.packageName !in pkgsHere }
+                items(pending, key = { "job_" + it.id }) { j ->
+                    JobTile(j, modifier = Modifier.animateItem(), onClick = { if (j.stage == com.milad.micloner.space.AddStage.FAILED) addError = j else onShowProgress() })
                 }
                 item(key = "add") { AddTile(onClick = { adding = true }) }
                 if (apps.isEmpty() && busy == null && jobs.isEmpty()) {
@@ -238,7 +277,42 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
         }
     }
 
-    if (adding) AddAppsSheet(store, space, onDismiss = { adding = false }, onStarted = onShowProgress)
+    if (adding) AddAppsSheet(store, space, onDismiss = { adding = false }, onStarted = {})
+    launchError?.let { app ->
+        val l = launching[com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)]
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { launchError = null; store.launches.dismiss(app.packageName, app.userId) },
+            icon = { Icon(painterResource(R.drawable.ms_warning), null, tint = c.error) },
+            title = { Text(stringResource(R.string.launch_failed_title)) },
+            text = { Text("${app.title}\n\n" + (l?.error ?: stringResource(R.string.space_launch_failed)), maxLines = 8, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton(onClick = { launchError = null; store.launches.dismiss(app.packageName, app.userId); onViewLog(app.packageName) }) { Text(stringResource(R.string.logs_view)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { launchError = null; store.launches.dismiss(app.packageName, app.userId) }) { Text(stringResource(R.string.launch_close)) }
+                    TextButton(onClick = { launchError = null; store.launches.dismiss(app.packageName, app.userId); launchInSpace(context, store, app) }) { Text(stringResource(R.string.launch_retry)) }
+                }
+            },
+        )
+    }
+    addError?.let { j ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { addError = null },
+            icon = { Icon(painterResource(R.drawable.ms_warning), null, tint = c.error) },
+            title = { Text(stringResource(R.string.add_failed_title, "\u2068${j.label}\u2069")) },
+            text = { Text(stringResource(R.string.add_failed_body) + (j.error?.let { "\n\n$it" } ?: ""), maxLines = 8, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton(onClick = { addError = null; onViewLog(j.packageName) }) { Text(stringResource(R.string.logs_view)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { addError = null; store.queue.remove(j) }) { Text(stringResource(R.string.add_remove_tile)) }
+                    if (j.apk == null || j.apk.isFile) TextButton(onClick = { addError = null; store.queue.retry(j) }) { Text(stringResource(R.string.launch_retry)) }
+                }
+            },
+        )
+    }
     optionsFor?.let { app ->
         AppOptionsSheet(store, app, spaces, onDismiss = { optionsFor = null }, onViewLog = { optionsFor = null; onViewLog(app.packageName) })
     }
@@ -305,7 +379,7 @@ private fun SpaceChips(spaces: List<SpaceInfo>, selected: Int, onSelect: (Int) -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SpaceTile(app: SpaceApp, ring: Color, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProgress: Float, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val enter = remember { Animatable(0.8f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
@@ -316,22 +390,42 @@ private fun SpaceTile(app: SpaceApp, ring: Color, modifier: Modifier, onClick: (
             .graphicsLayer { scaleX = enter.value; scaleY = enter.value; alpha = if (app.hidden) 0.5f else 1f },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            val bmp = app.icon
-            if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
-            else Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerHighest))
+        RingedIcon(app.icon, ringState, ringProgress, badge = {
             // space badge: a small ring in the space colour (the "parallel" mark)
             Box(
-                Modifier.align(Alignment.BottomEnd).offset(x = (-2).dp, y = (-2).dp).size(20.dp).clip(CircleShape)
+                Modifier.offset(x = (-2).dp, y = (-2).dp).size(20.dp).clip(CircleShape)
                     .background(c.surface).padding(2.dp).clip(CircleShape).background(ring),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(if (app.locked) R.drawable.ms_lock else R.drawable.ms_layers), null, tint = Color.White, modifier = Modifier.size(11.dp))
             }
-        }
+        })
         Spacer(Modifier.height(6.dp))
         Text(
             app.title, style = MaterialTheme.typography.labelMedium, color = c.onSurface, maxLines = 2, minLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** An app that is being added (ring shows the add stage) or that could not be added (error ring; tap for details). */
+@Composable
+private fun JobTile(job: com.milad.micloner.space.AddJob, modifier: Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val failed = job.stage == com.milad.micloner.space.AddStage.FAILED
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        RingedIcon(
+            job.icon,
+            if (failed) RingState.FAILED else RingState.WORKING,
+            if (failed) 1f else if (job.stage == com.milad.micloner.space.AddStage.WAITING) null else job.stage.progress,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (failed) stringResource(R.string.add_failed_short) else job.label,
+            style = MaterialTheme.typography.labelMedium, color = if (failed) c.error else c.onSurfaceVariant, maxLines = 2, minLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp),
         )
     }

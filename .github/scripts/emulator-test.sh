@@ -18,8 +18,15 @@ LOGCAT_PID=$!
 
 log "== install"
 adb install -r -g "$APKS/miparallel.apk" 2>&1 | tee -a "$SUMMARY"
+# the guest test app ships as base + a dex-carrying split, so it exercises the split class-path code
+if [ -f "$APKS/guest.apk" ] && [ -f "$APKS/guest-split.apk" ]; then
+  adb install-multiple -r "$APKS/guest.apk" "$APKS/guest-split.apk" 2>&1 | tee -a "$SUMMARY"
+  log "guest splits on device: $(adb shell pm path $GUEST | tr '\r\n' ' ')"
+else
+  adb install -r "$APKS/guest.apk" 2>&1 | tee -a "$SUMMARY"
+fi
 for f in "$APKS"/*.apk; do
-  case "$(basename "$f")" in miparallel.apk) continue;; esac
+  case "$(basename "$f")" in miparallel.apk|guest.apk|guest-split.apk) continue;; esac
   adb install -r "$f" 2>&1 | tee -a "$SUMMARY"
 done
 
@@ -74,6 +81,52 @@ for p in $PKGS; do
   i=$((i+1))
 done
 
+# ---- 1.3: the guest's own report tells us whether split dex loaded and what a detection check would see ----
+guest_report() { adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep "GUEST_REPORT" | tail -1; }
+REP="$(guest_report)"
+log "guest report (bypass off): $REP"
+SPLIT_OK=0
+case "$REP" in *"split=ok (split-dex-ok)"*) SPLIT_OK=1; log "RESULT split dex on guest class path: PASS";; *) log "RESULT split dex on guest class path: FAIL";; esac
+
+log "== relaunch the guest with Bypass detection ON"
+adb logcat -c || true
+log "bypass: $(call bypass --arg "$GUEST" --extra on:b:true)"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" > /dev/null 2>&1; sleep 2
+log "launch: $(call launch --arg "$GUEST")"
+for t in $(seq 1 25); do
+  st=$(call state --arg "$GUEST")
+  case "$st" in *activity_resumed*|*crashed*|*failed*) break;; esac
+  sleep 1
+done
+sleep 4
+log "launch state (bypass on): $(call state --arg "$GUEST")"
+adb exec-out screencap -p > "$OUT/90-bypass.png" || true
+adb shell uiautomator dump /sdcard/ui2.xml > /dev/null 2>&1 && adb pull /sdcard/ui2.xml "$OUT/ui-bypass.xml" > /dev/null 2>&1
+REP2="$(guest_report)"
+log "guest report (bypass on): $REP2"
+BYPASS_OK=0
+case "$REP2" in
+  *"MP_GUEST_OK"*|*"split=ok"*|*"files=ok"*)
+    # the guest still runs; now check the detection-relevant reads were filtered
+    case "$REP2" in
+      *"MP_MAPS_HITS=0"*) MAPS_OK=1;; *) MAPS_OK=0;;
+    esac
+    case "$REP2" in
+      *"MP_MOUNTS_HITS=0"*) MOUNTS_OK=1;; *) MOUNTS_OK=0;;
+    esac
+    case "$REP2" in
+      *"MP_INSTALLER=com.android.vending"*) INST_OK=1;; *) INST_OK=0;;
+    esac
+    log "bypass checks: maps=$MAPS_OK mounts=$MOUNTS_OK installer=$INST_OK"
+    [ "$MAPS_OK" = 1 ] && [ "$MOUNTS_OK" = 1 ] && [ "$INST_OK" = 1 ] && BYPASS_OK=1
+    ;;
+esac
+case "$(call state --arg "$GUEST")" in *activity_resumed*) BYPASS_RUNS=1;; *) BYPASS_RUNS=0;; esac
+log "RESULT guest runs with bypass on: $([ "$BYPASS_RUNS" = 1 ] && echo PASS || echo FAIL)"
+log "RESULT detection reads filtered with bypass on: $([ "$BYPASS_OK" = 1 ] && echo PASS || echo FAIL)"
+log "bypass off again: $(call bypass --arg "$GUEST" --extra on:b:false)"
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -82,5 +135,6 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK)"
-[ "$GUEST_OK" = 1 ]
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK)"
+# The build is green only when the engine works with the bypass off (the default) AND the guest still runs with it on.
+[ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ]

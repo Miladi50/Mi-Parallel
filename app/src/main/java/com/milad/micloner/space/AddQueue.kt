@@ -67,6 +67,9 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
         kick()
     }
 
+    /** Drops one job from the list (used by the error state on a tile). */
+    fun remove(job: AddJob) = _jobs.update { list -> list.filter { it.id != job.id } }
+
     fun clearFinished() = _jobs.update { list -> list.filter { !it.stage.finished } }
 
     fun retry(job: AddJob) {

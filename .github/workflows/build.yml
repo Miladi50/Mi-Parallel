@@ -152,10 +152,11 @@ jobs:
           MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
           MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon -Pmp.abis=x86_64 :app:assembleRelease :testapp:assembleDebug
+          ./gradlew --no-daemon -Pmp.abis=x86_64 :app:assembleRelease :testapp:assembleDebug :testsplit:assembleDebug
           mkdir -p emu-apks
           cp app/build/outputs/apk/release/*.apk emu-apks/miparallel.apk
           cp testapp/build/outputs/apk/debug/*.apk emu-apks/guest.apk
+          cp testsplit/build/outputs/apk/debug/*.apk emu-apks/guest-split.apk
           rm -f "$RUNNER_TEMP/release.p12"
 
       - name: Download F-Droid test apps

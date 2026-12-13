@@ -53,7 +53,7 @@
     <string name="space_unhide">نمایش در صفحه</string>
     <string name="space_hide_sub">ناشناس: فقط وقتی برنامه‌های پنهان را نمایش دهید دیده می‌شود.</string>
     <string name="space_antidetect">دور زدن تشخیص</string>
-    <string name="space_antidetect_sub">فضای موازی را پنهان می‌کند تا برنامه‌هایی با بررسی دستکاری یا روت (مثل برنامه‌های بانکی) اجرا شوند. به‌طور پیش‌فرض روشن است؛ اگر برنامه‌ای درست کار نکرد آن را خاموش کنید.</string>
+    <string name="space_antidetect_sub">آزمایشی. برنامه را نصب‌شده از گوگل‌پلی معرفی می‌کند. به‌طور پیش‌فرض خاموش است؛ فقط برای برنامه‌ای که اجرا نمی‌شود روشن کنید و اگر مشکل داشت دوباره خاموش کنید.</string>
     <string name="space_antidetect_applied">اعمال شد — برنامه را دوباره باز کنید تا اثر کند.</string>
     <string name="space_device_profile">نمایه دستگاه</string>
     <string name="space_device_profile_off">دستگاه واقعی</string>

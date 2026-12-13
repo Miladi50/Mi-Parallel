@@ -31,11 +31,14 @@ import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.entity.pm.InstallOption;
 import top.niunaijun.blackbox.utils.ArrayUtils;
 import top.niunaijun.blackbox.utils.FileUtils;
+import top.niunaijun.blackbox.utils.Slog;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 
 
 @SuppressLint({"SdCardPath", "NewApi"})
 public class PackageManagerCompat {
+    private static final String TAG = "PackageManagerCompat";
+
 
     public static PackageInfo generatePackageInfo(BPackageSettings ps, int flags, BPackageUserState state, int userId) {
         if (ps == null) {
@@ -278,6 +281,37 @@ public class PackageManagerCompat {
         return ii;
     }
 
+    /** Split APKs that sit next to base.apk (used when the host PM cannot tell us, e.g. an APK-file install). */
+    private static String[] scanSiblingSplits(String baseApkPath) {
+        try {
+            java.io.File dir = new java.io.File(baseApkPath).getParentFile();
+            if (dir == null || !dir.isDirectory()) return null;
+            java.io.File[] files = dir.listFiles();
+            if (files == null) return null;
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (java.io.File f : files) {
+                String n = f.getName();
+                if (f.isFile() && n.startsWith("split_") && n.endsWith(".apk")) out.add(f.getAbsolutePath());
+            }
+            java.util.Collections.sort(out);
+            return out.isEmpty() ? null : out.toArray(new String[0]);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** split_config.arm64_v8a.apk -> "config.arm64_v8a"; always the same length as the dirs it describes. */
+    private static String[] deriveSplitNames(String[] dirs) {
+        String[] names = new String[dirs.length];
+        for (int i = 0; i < dirs.length; i++) {
+            String n = new java.io.File(dirs[i]).getName();
+            if (n.endsWith(".apk")) n = n.substring(0, n.length() - 4);
+            if (n.startsWith("split_")) n = n.substring("split_".length());
+            names[i] = n;
+        }
+        return names;
+    }
+
     public static ApplicationInfo generateApplicationInfo(BPackage p, int flags, BPackageUserState state, int userId) {
         if (!checkUseInstalledOrHidden(flags, state, p.applicationInfo)) {
             return null;
@@ -306,32 +340,48 @@ public class PackageManagerCompat {
         ai.sourceDir = sourceDir;
         ai.uid = p.mExtras.appId;
 
-        // Mi Parallel (split-APK fix): config/feature splits (split_config.*.apk, feature modules) hold their own dex
-        // and native libs. Without them on the class path a split app crashes with ClassNotFoundException for a class
-        // that lives in a split (seen with ir.sep.sesoot). The split APKs already live on disk next to base.apk, so
-        // put every split's path on the generated ApplicationInfo; the framework then builds a class loader over
-        // base + all splits. We read them from the real installed app (host PM), which is authoritative.
+        // Mi Parallel 1.3 (split-APK support): config/feature splits (split_config.*.apk, feature modules) carry
+        // their own dex and native libs. Without them on the class path a split app dies with ClassNotFoundException
+        // for a class that lives in a split. LoadedApk.getClassLoader() walks splitNames in lockstep with
+        // splitSourceDirs, so a non-null splitSourceDirs with a null/short splitNames NPEs inside the framework and
+        // takes the whole guest down — we therefore always supply names of the same length, derived from the file
+        // names when the host PM does not give us any.
         if (BuildCompat.isL()) {
             try {
-                ApplicationInfo real = BlackBoxCore.getPackageManager().getApplicationInfo(p.packageName, 0);
-                String[] splitDirs = real != null ? real.splitSourceDirs : null;
-                if (splitDirs != null && splitDirs.length > 0) {
-                    ai.splitSourceDirs = splitDirs;
-                    ai.splitPublicSourceDirs = (real.splitPublicSourceDirs != null && real.splitPublicSourceDirs.length > 0)
-                            ? real.splitPublicSourceDirs : splitDirs;
-                    try {
-                        // splitNames is a hidden field; copy it when present so split dependency resolution stays sane.
-                        java.lang.reflect.Field f = ApplicationInfo.class.getField("splitNames");
-                        Object names = f.get(real);
-                        if (names != null) f.set(ai, names);
-                    } catch (Throwable ignored) {
+                String[] splitDirs = null, splitPublic = null, splitNames = null;
+                try {
+                    ApplicationInfo real = BlackBoxCore.getPackageManager().getApplicationInfo(p.packageName, 0);
+                    if (real != null && real.splitSourceDirs != null && real.splitSourceDirs.length > 0) {
+                        splitDirs = real.splitSourceDirs;
+                        splitPublic = (real.splitPublicSourceDirs != null && real.splitPublicSourceDirs.length == splitDirs.length)
+                                ? real.splitPublicSourceDirs : splitDirs;
+                        try {
+                            Object names = ApplicationInfo.class.getField("splitNames").get(real);
+                            if (names instanceof String[] && ((String[]) names).length == splitDirs.length) splitNames = (String[]) names;
+                        } catch (Throwable ignored) {
+                        }
                     }
+                } catch (Throwable ignored) {
+                    // not installed on the device (APK-file install): fall through to the sibling scan below
+                }
+                if (splitDirs == null) splitDirs = scanSiblingSplits(sourceDir);
+                if (splitDirs != null && splitDirs.length > 0) {
+                    if (splitPublic == null || splitPublic.length != splitDirs.length) splitPublic = splitDirs;
+                    if (splitNames == null) splitNames = deriveSplitNames(splitDirs);
+                    ai.splitSourceDirs = splitDirs;
+                    ai.splitPublicSourceDirs = splitPublic;
+                    try {
+                        ApplicationInfo.class.getField("splitNames").set(ai, splitNames);
+                    } catch (Throwable t) {
+                        // No splitNames field (API < 26): the framework then builds the loader from the dirs alone.
+                        Slog.d(TAG, "splitNames unavailable: " + t);
+                    }
+                    Slog.d(TAG, "splits for " + p.packageName + ": " + splitDirs.length);
                 }
             } catch (Throwable t) {
-                // not installed on the device (APK-file install): keep whatever the parser set on p.applicationInfo.
+                Slog.w(TAG, "split setup failed for " + p.packageName + ": " + t);
             }
         }
-
 
         if (BuildCompat.isL()) {
             BRApplicationInfoL.get(ai)._set_primaryCpuAbi(Build.CPU_ABI);

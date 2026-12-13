@@ -73,6 +73,9 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     /** Apps being added (one card per app with its stage; multi-select adds several). */
     val queue = AddQueue(context, scope, this)
 
+    /** Apps starting from the grid (progress ring on the icon) and their failures. */
+    val launches = LaunchTracker(context, scope, this)
+
     val available: Boolean get() = SpaceEngine.ready
     val unavailableReason: String?
         get() = SpaceEngine.unsupportedReason() ?: when {
@@ -229,10 +232,10 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     fun isLocked(pkg: String, userId: Int): Boolean = appMeta(userId, pkg).optBoolean("locked", false)
 
-    /** "Bypass detection" (anti-virtualization hardening) for one app. On by default; stored per package in the engine.
+    /** "Bypass detection" (Java-level only) for one app. OFF by default; stored per package in the engine.
      *  Takes effect the next time the app is launched (it is read in the guest process at bind time). */
     fun isAntiDetect(pkg: String): Boolean =
-        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg) }.getOrDefault(true)
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg) }.getOrDefault(false)
 
     suspend fun setAntiDetect(app: SpaceApp, enabled: Boolean) = withContext(Dispatchers.IO) {
         runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(app.packageName, enabled) }

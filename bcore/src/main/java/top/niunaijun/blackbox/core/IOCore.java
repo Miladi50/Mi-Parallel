@@ -141,10 +141,16 @@ public class IOCore {
                 blackRule.add("/sdcard/Pictures");
                 blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
             }
-            if (BlackBoxCore.get().isHideRoot()) {
+            // Mi Parallel 1.3: with the per-app bypass on, hide root binaries and serve scrubbed /proc copies. Both
+            // ride on this same redirect table (substitution only, never denial) — see AntiDetect for why.
+            boolean bypass = top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(packageName);
+            if (BlackBoxCore.get().isHideRoot() || bypass) {
                 hideRoot(rule);
             }
             proc(rule);
+            if (bypass) {
+                rule.putAll(top.niunaijun.blackbox.core.env.AntiDetect.rules(context, packageName));
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

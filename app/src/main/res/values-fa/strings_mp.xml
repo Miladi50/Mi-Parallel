@@ -108,4 +108,8 @@
     <string name="space_engine_running">فضای موازی در حال اجراست</string>
     <string name="lang_fa">فارسی</string>
     <string name="lang_en">English</string>
+    <string name="add_failed_title">%1$s اضافه نشد</string>
+    <string name="add_failed_body">مای پارالل نتوانست این برنامه را به فضا اضافه کند.</string>
+    <string name="add_failed_short">اضافه نشد</string>
+    <string name="add_remove_tile">حذف</string>
 </resources>

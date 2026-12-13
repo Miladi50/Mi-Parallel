@@ -8,4 +8,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MiParallel"
-include(":app", ":data", ":bcore", ":black-reflection", ":black-compiler", ":testapp")
+include(":app", ":data", ":bcore", ":black-reflection", ":black-compiler", ":testapp", ":testsplit")

@@ -69,6 +69,19 @@ class SpaceTestProvider : ContentProvider() {
                         out.putString("result", "started")
                     }
                 }
+                "bypass" -> {
+                    // adb hook for the CI test: turn the per-app "Bypass detection" on or off.
+                    val pkg = arg ?: error("package missing")
+                    val on = extras?.getBoolean("on", true) ?: true
+                    top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(pkg, on)
+                    runCatching { BlackBoxCore.get().stopPackage(pkg, user) }
+                    out.putString("result", "bypass $pkg=" + top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg))
+                }
+                "stop" -> {
+                    val pkg = arg ?: error("package missing")
+                    runCatching { BlackBoxCore.get().stopPackage(pkg, user) }
+                    out.putString("result", "stopped $pkg")
+                }
                 "list" -> out.putString("result", runCatching {
                     BlackBoxCore.get().getInstalledApplications(0, user).joinToString(",") { it.packageName }
                 }.getOrElse { "error $it" })

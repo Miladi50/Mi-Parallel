@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -405,12 +406,17 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.space_color), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 8) {
-                SpacePalette.forEachIndexed { i, col ->
+            // 1.3: one horizontal row the user scrolls sideways through, instead of a tall grid of swatches.
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                itemsIndexed(SpacePalette) { i, col ->
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape).background(col).clickable { scope.launch { store.recolorSpace(space.id, i) } },
+                        Modifier.size(40.dp).clip(CircleShape).background(col).clickable { scope.launch { store.recolorSpace(space.id, i) } },
                         contentAlignment = Alignment.Center,
-                    ) { if (space.color == i) Icon(painterResource(R.drawable.ms_check), null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                    ) { if (space.color == i) Icon(painterResource(R.drawable.ms_check), null, tint = Color.White, modifier = Modifier.size(22.dp)) }
                 }
             }
             Spacer(Modifier.height(10.dp))

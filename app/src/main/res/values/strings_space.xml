@@ -53,7 +53,7 @@
     <string name="space_unhide">Show in the grid</string>
     <string name="space_hide_sub">Incognito: only visible when you show hidden apps.</string>
     <string name="space_antidetect">Bypass detection</string>
-    <string name="space_antidetect_sub">Hide the parallel space so apps with anti-tamper or root checks (e.g. banking apps) will run. On by default; turn off if an app misbehaves.</string>
+    <string name="space_antidetect_sub">Experimental. Reports the app as installed from Google Play. Off by default; turn it on only for an app that refuses to run, and turn it off again if it misbehaves.</string>
     <string name="space_antidetect_applied">Applied — reopen the app for it to take effect.</string>
     <string name="space_device_profile">Device profile</string>
     <string name="space_device_profile_off">Real device</string>

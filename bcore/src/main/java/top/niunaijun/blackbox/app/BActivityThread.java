@@ -69,7 +69,6 @@ import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.NativeCore;
 import top.niunaijun.blackbox.core.env.VirtualRuntime;
 import top.niunaijun.blackbox.core.env.AntiDetectConfig;
-import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.core.system.user.BUserHandle;
 import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.entity.am.ReceiverData;
@@ -382,6 +381,48 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
     }
 
+    /**
+     * Mi Parallel 1.3: guarantee that every split APK of the guest is on its class loader.
+     *
+     * <p>The framework builds the loader from ApplicationInfo.splitSourceDirs, which PackageManagerCompat now fills
+     * in. On some ROMs (and for an app installed from a bare APK file) the loader is still created from base.apk
+     * alone — a class that lives in a feature split then cannot be found. Rather than touching the IO or dex layer,
+     * we ask the already-built class loader for its dex path and append anything missing through the public
+     * BaseDexClassLoader.addDexPath, which is exactly what the framework itself uses for split loading.
+     */
+    private void ensureSplitsOnClassPath(Context packageContext, ApplicationInfo ai) {
+        try {
+            String[] splits = ai.splitSourceDirs;
+            ClassLoader cl = packageContext.getClassLoader();
+            if (splits == null || splits.length == 0) {
+                SpaceLog.i("classpath", ai.packageName, getUserId(), "no splits; loader=" + describeLoader(cl));
+                return;
+            }
+            String desc = describeLoader(cl);
+            int added = 0;
+            for (String split : splits) {
+                if (split == null || desc.contains(split)) continue;
+                try {
+                    java.lang.reflect.Method m = Class.forName("dalvik.system.BaseDexClassLoader")
+                            .getDeclaredMethod("addDexPath", String.class);
+                    m.setAccessible(true);
+                    m.invoke(cl, split);
+                    added++;
+                } catch (Throwable t) {
+                    Slog.w(TAG, "addDexPath " + split + " failed: " + t);
+                }
+            }
+            SpaceLog.i("classpath", ai.packageName, getUserId(),
+                    "splits=" + splits.length + " added=" + added + " loader=" + describeLoader(packageContext.getClassLoader()));
+        } catch (Throwable t) {
+            Slog.w(TAG, "split class path check failed: " + t);
+        }
+    }
+
+    private static String describeLoader(ClassLoader cl) {
+        return cl == null ? "null" : String.valueOf(cl);
+    }
+
     private void handleBindApplicationInner(String packageName, String processName) {
 
         PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, BActivityThread.getUserId());
@@ -422,28 +463,9 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         NativeCore.init(Build.VERSION.SDK_INT);
 
-        // Mi Parallel: anti-virtualization hardening. On by default per guest; the user can turn it off per app when it
-        // breaks something. Runs before the guest's Application.onCreate so an integrity self-check sees a clean env.
-        try {
-            if (AntiDetectConfig.isEnabled(packageName)) {
-                String hostPkg = BlackBoxCore.getHostPkg();
-                java.util.List<String> hide = new java.util.ArrayList<>();
-                if (hostPkg != null) hide.add(hostPkg);
-                hide.add("blackbox");
-                hide.add("niunaijun");
-                hide.add("miparallel");
-                try {
-                    String root = BEnvironment.getVirtualRoot().getAbsolutePath();
-                    if (root != null) hide.add(root);
-                } catch (Throwable ignored) {
-                }
-                NativeCore.enableAntiDetection(packageName, hostPkg, hide.toArray(new String[0]));
-                SpaceLog.i("hardening_on", packageName, getUserId(), "anti-detection enabled");
-            }
-        } catch (Throwable t) {
-            Slog.w(TAG, "anti-detection enable failed: " + t.getMessage());
-        }
-
+        // Mi Parallel 1.3: the 1.2 native anti-detection layer (libc open/stat hooks, /proc scrubbing, host-path
+        // blocking) broke file access and class loading for every guest and was removed. What is left is Java-level
+        // only, OFF by default and opt-in per app ("Bypass detection"); it never touches the IO path or dex loading.
         // Mi Parallel: optional per-app device profile (report a different phone model). Off by default.
         try {
             String profile = top.niunaijun.blackbox.core.env.DeviceProfile.get(packageName);
@@ -466,6 +488,8 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
+        if (AntiDetectConfig.isEnabled(packageName)) AntiDetectConfig.markActiveInProcess(true);
+        ensureSplitsOnClassPath(packageContext, applicationInfo);
 
         AppBindData bindData = new AppBindData();
         bindData.appInfo = applicationInfo;
@@ -502,6 +526,18 @@ public class BActivityThread extends IBActivityThread.Stub {
             
             if (application == null) {
                 Slog.w(TAG, "makeApplication returned null, attempting fallback creation");
+                // Mi Parallel: the reflection wrapper swallows the guest's own exception; call it once more directly
+                // so the real cause (e.g. a protector/packer refusing to start) lands in the Logs screen.
+                try {
+                    java.lang.reflect.Method m = loadedApk.getClass().getDeclaredMethod("makeApplication", boolean.class, Instrumentation.class);
+                    m.setAccessible(true);
+                    application = (Application) m.invoke(loadedApk, false, null);
+                } catch (java.lang.reflect.InvocationTargetException ite) {
+                    Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
+                    SpaceLog.e("app_create_failed", packageName, getUserId(),
+                            "Application class " + applicationInfo.className + " failed: " + cause, cause);
+                } catch (Throwable ignored) {
+                }
                 
                 
                 try {

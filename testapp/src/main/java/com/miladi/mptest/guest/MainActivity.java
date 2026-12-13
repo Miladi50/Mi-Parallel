@@ -65,6 +65,43 @@ public class MainActivity extends Activity {
             sendBroadcast(i);
             return "registered";
         });
+        // 1.3: proof that a class living in a split APK is reachable from the guest's class loader.
+        check("split", () -> {
+            Class<?> c = Class.forName("com.miladi.mptest.split.SplitHello");
+            Object v = c.getMethod("hello").invoke(null);
+            if (!"split-dex-ok".equals(v)) throw new IllegalStateException("bad split value " + v);
+            return String.valueOf(v);
+        });
+        line("classloader=" + getClassLoader());
+        // 1.3: what an anti-virtualization check would see. With "Bypass detection" off these simply report the
+        // container (expected); with it on, maps/mounts must not name the host and the installer must be Play.
+        check("maps", () -> {
+            int hits = 0, lines = 0;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/maps"))) {
+                String l;
+                while ((l = r.readLine()) != null) {
+                    lines++;
+                    if (l.contains("blackbox") || l.contains("miparallel")) hits++;
+                }
+            }
+            return "lines=" + lines + " MP_MAPS_HITS=" + hits;
+        });
+        check("mounts", () -> {
+            int hits = 0;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/mounts"))) {
+                String l;
+                while ((l = r.readLine()) != null) if (l.contains("blackbox") || l.contains("miparallel")) hits++;
+            }
+            return "MP_MOUNTS_HITS=" + hits;
+        });
+        check("installer", () -> "MP_INSTALLER=" + getPackageManager().getInstallerPackageName(getPackageName()));
+        check("cmdline", () -> {
+            byte[] b = new byte[256];
+            int n;
+            try (FileInputStream i = new FileInputStream("/proc/self/cmdline")) { n = i.read(b); }
+            String cmd = new String(b, 0, Math.max(n, 0)).replace('\0', ' ').trim();
+            return "MP_CMDLINE=" + cmd;
+        });
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             line("receiver_delivery=" + (receiverOk ? "ok" : "MISSING"));
             line("MP_GUEST_DONE");

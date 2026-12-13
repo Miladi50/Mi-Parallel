@@ -108,4 +108,8 @@
     <string name="space_engine_running">The parallel space is running</string>
     <string name="lang_fa">فارسی</string>
     <string name="lang_en">English</string>
+    <string name="add_failed_title">%1$s could not be added</string>
+    <string name="add_failed_body">Mi Parallel could not copy this app into the space.</string>
+    <string name="add_failed_short">Not added</string>
+    <string name="add_remove_tile">Remove</string>
 </resources>
