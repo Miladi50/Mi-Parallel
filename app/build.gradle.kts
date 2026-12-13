@@ -34,13 +34,18 @@ android {
     defaultConfig {
         applicationId = "com.miladi.miparallel"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // 1.1.0: targetSdk 28 on purpose. Apps in a parallel space run inside Mi Parallel's processes and inherit its
+        // targetSdk for platform checks: on 34+ the system rejects writable dynamically loaded code, receivers
+        // registered without RECEIVER_EXPORTED/NOT_EXPORTED, foreground services without a type, ... which breaks
+        // most guests. BlackBox / NewBlackbox / VirtualApp hosts all target 28 for the same reason. (Android 15+
+        // still installs targetSdk >= 24 apps.)
+        targetSdk = 28
+        versionCode = 2
+        versionName = "1.1.0"
     }
     androidResources { localeFilters += listOf("fa", "en") }
-    // The parallel-space runtime ships native code for ARM only (arm64-v8a + armeabi-v7a).
-    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
+    // Release: ARM (arm64-v8a + armeabi-v7a). The CI emulator test builds with -Pmp.abis=x86_64.
+    defaultConfig { ndk { abiFilters += ((project.findProperty("mp.abis") as String?) ?: "arm64-v8a,armeabi-v7a").split(",").map { it.trim() } } }
     lint { checkReleaseBuilds = false; abortOnError = false }
     signingConfigs {
         create("release") {

@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MiParallel"
-include(":app", ":engine", ":installer", ":sandbox", ":data", ":clonestub", ":cloneloader", ":bcore", ":black-reflection", ":black-compiler")
+include(":app", ":engine", ":installer", ":sandbox", ":data", ":clonestub", ":cloneloader", ":bcore", ":black-reflection", ":black-compiler", ":testapp")

@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
@@ -109,3 +109,87 @@ jobs:
           fi
           gh release upload "$TAG" "out/MiParallel-v${VER}.apk" --clobber
           gh release view "$TAG" --json url,assets -q '.url, (.assets[].browserDownloadUrl)'
+
+  # 1.1.0: emulator smoke test. Builds Mi Parallel for x86_64 (same code + same signing key as the release, only the
+  # native ABI differs), installs it with a tiny guest app built here and two F-Droid apps, adds them to the parallel
+  # space through the adb-only SpaceTestProvider, launches them and checks that the guest activity is on screen.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [ 30, 34, 35 ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          set +o pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          yes | "$SDKM" "platform-tools" "platforms;android-35" "platforms;android-37.2" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;29.0.13846066" > /dev/null || true
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        env:
+          MC_KEYSTORE_B64: ${{ secrets.MC_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$MC_KEYSTORE_B64" ]; then
+            echo "$MC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "MC_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Mi Parallel (x86_64) and the test guest
+        env:
+          MC_KEYSTORE_PASSWORD: ${{ secrets.MC_KEYSTORE_PASSWORD }}
+          MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
+          MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon -Pmp.abis=x86_64 :app:assembleRelease :testapp:assembleDebug
+          mkdir -p emu-apks
+          cp app/build/outputs/apk/release/*.apk emu-apks/miparallel.apk
+          cp testapp/build/outputs/apk/debug/*.apk emu-apks/guest.apk
+          rm -f "$RUNNER_TEMP/release.p12"
+
+      - name: Download F-Droid test apps
+        run: |
+          for P in org.billthefarmer.editor org.fossify.notes; do
+            VC=$(curl -s "https://f-droid.org/api/v1/packages/$P" | python3 -c "import json,sys;print(json.load(sys.stdin)['suggestedVersionCode'])" || true)
+            [ -n "$VC" ] && curl -sfL -o "emu-apks/$P.apk" "https://f-droid.org/repo/${P}_${VC}.apk" || echo "::warning::could not download $P"
+          done
+          ls -la emu-apks
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run smoke test on the emulator (API ${{ matrix.api }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/emulator-test.sh emu-apks emu-out-${{ matrix.api }}
+
+      - name: Upload emulator results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-api${{ matrix.api }}
+          path: emu-out-${{ matrix.api }}

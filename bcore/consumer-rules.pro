@@ -52,4 +52,4 @@
     @top.niunaijun.blackreflection.annotation.BMethodCheckNotProcess.* <methods>;
     @top.niunaijun.blackreflection.annotation.BConstructor.* <methods>;
     @top.niunaijun.blackreflection.annotation.BConstructorNotProcess.* <methods>;
-}
+}-keep class org.lsposed.hiddenapibypass.** { *; }

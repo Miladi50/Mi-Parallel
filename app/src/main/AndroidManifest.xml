@@ -247,6 +247,12 @@
 
         <!-- Locked clones open through this gate (pinned shortcut): biometric / screen lock or PIN. -->
         <!-- Mi Parallel: opens an app inside its parallel space (Space tab, home-screen shortcuts). -->
+        <!-- 1.1.0: adb-only test hook (CI emulator smoke test); rejects every caller except the shell / root uid. -->
+        <provider
+            android:name=".space.SpaceTestProvider"
+            android:authorities="com.miladi.miparallel.spacetest"
+            android:exported="true" />
+
         <activity
             android:name=".space.SpaceLaunchActivity"
             android:exported="false"

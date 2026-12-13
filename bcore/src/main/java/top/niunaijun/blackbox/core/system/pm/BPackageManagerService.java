@@ -43,6 +43,7 @@ import top.niunaijun.blackbox.entity.pm.InstalledPackage;
 import top.niunaijun.blackbox.utils.AbiUtils;
 import top.niunaijun.blackbox.utils.FileUtils;
 import top.niunaijun.blackbox.utils.Slog;
+import top.niunaijun.blackbox.utils.SpaceLog;
 import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
 
 
@@ -649,6 +650,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         long l = System.currentTimeMillis();
         InstallResult result = new InstallResult();
         File apkFile = null;
+        String stagePkg = null;
         try {
             if (!sUserManager.exists(userId)) {
                 sUserManager.createUser(userId);
@@ -665,8 +667,12 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
 
             PackageInfo packageArchiveInfo = BlackBoxCore.getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
             if (packageArchiveInfo == null) {
+                SpaceLog.e("install_failed", null, userId, "cannot read APK " + apkFile, null);
                 return result.installError("getPackageArchiveInfo error.Please check whether APK is normal.");
             }
+            stagePkg = packageArchiveInfo.packageName;
+            SpaceLog.i("install_start", stagePkg, userId, "from " + apkFile.getAbsolutePath() + " (" + (apkFile.length() / 1024) + " KB) flags=" + option.flags);
+            SpaceLog.state("install", stagePkg, userId, "verify", null);
 
             
             String packageName = packageArchiveInfo.packageName;
@@ -685,11 +691,15 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             boolean support = AbiUtils.isSupport(apkFile);
             if (!support) {
                 String msg = packageArchiveInfo.applicationInfo.loadLabel(BlackBoxCore.getPackageManager()) + "[" + packageArchiveInfo.packageName + "]";
+                SpaceLog.e("install_failed", stagePkg, userId, "unsupported ABI (" + (BlackBoxCore.is64Bit() ? "32-bit only app" : "64-bit only app") + ")", null);
+                SpaceLog.state("install", stagePkg, userId, "failed", "abi");
                 return result.installError(packageArchiveInfo.packageName,
                         msg + "\n" + (BlackBoxCore.is64Bit() ? "The box does not support 32-bit Application" : "The box does not support 64-bit Application"));
             }
             PackageParser.Package aPackage = parserApk(apkFile.getAbsolutePath());
             if (aPackage == null) {
+                SpaceLog.e("install_failed", stagePkg, userId, "PackageParser could not parse the APK", null);
+                SpaceLog.state("install", stagePkg, userId, "failed", "parse");
                 return result.installError("parser apk error.");
             }
             result.packageName = aPackage.packageName;
@@ -702,10 +712,14 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             
             BProcessManagerService.get().killPackageAsUser(aPackage.packageName, userId);
 
+            SpaceLog.state("install", stagePkg, userId, "copy", null);
             int i = BPackageInstallerService.get().installPackageAsUser(bPackageSettings, userId);
             if (i < 0) {
+                SpaceLog.e("install_failed", stagePkg, userId, "installer step failed (copy / native libs / data dirs), code " + i, null);
+                SpaceLog.state("install", stagePkg, userId, "failed", "install");
                 return result.installError("install apk error.");
             }
+            SpaceLog.state("install", stagePkg, userId, "register", null);
             synchronized (mPackages) {
                 bPackageSettings.setInstalled(true, userId);
                 bPackageSettings.save();
@@ -714,16 +728,19 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             mComponentResolver.addAllComponents(bPackageSettings.pkg);
             mSettings.scanPackage(aPackage.packageName);
             onPackageInstalled(bPackageSettings.pkg.packageName, userId);
+            SpaceLog.i("install_ok", stagePkg, userId, "installed in " + (System.currentTimeMillis() - l) + " ms");
+            SpaceLog.state("install", stagePkg, userId, "done", null);
             return result;
         } catch (Throwable t) {
-            t.printStackTrace();
+            SpaceLog.e("install_failed", stagePkg, userId, "install crashed", t);
+            SpaceLog.state("install", stagePkg, userId, "failed", String.valueOf(t));
+            return result.installError(stagePkg, "install failed: " + t);
         } finally {
             if (apkFile != null && option.isFlag(InstallOption.FLAG_URI_FILE)) {
                 FileUtils.deleteDir(apkFile);
             }
             Slog.d(TAG, "install finish: " + (System.currentTimeMillis() - l) + "ms");
         }
-        return result;
     }
 
     private PackageParser.Package parserApk(String file) {

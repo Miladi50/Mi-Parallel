@@ -1,0 +1,110 @@
+package com.milad.micloner.space
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.utils.SpaceLog
+import java.io.File
+
+/**
+ * Test hook for the CI emulator smoke test (and for developers with adb). Only the adb shell (uid 2000) or root may
+ * call it; every other caller gets a SecurityException, so it exposes nothing to other apps.
+ *
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method add --arg <installed package> [--extra user:i:0]
+ *   adb shell content write --uri content://com.miladi.miparallel.spacetest/apk/test.apk < test.apk
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method addApk --arg test.apk
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method launch --arg <package>
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method state --arg <package>
+ *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method events
+ */
+class SpaceTestProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    private fun enforceShell() {
+        val uid = Binder.getCallingUid()
+        if (uid != Process.SHELL_UID && uid != 0) throw SecurityException("adb shell only")
+    }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        enforceShell()
+        val ctx = context!!
+        val user = extras?.getInt("user", 0) ?: 0
+        val out = Bundle()
+        val id = Binder.clearCallingIdentity()
+        try {
+            when (method) {
+                "status" -> out.putString("result", "ready=${SpaceEngine.ready} attached=${SpaceEngine.attached} created=${SpaceEngine.created} " +
+                    "hiddenApi=${BlackBoxCore.isHiddenApiExempt()} failure=${SpaceEngine.failure}")
+                "add" -> {
+                    val pkg = arg ?: error("package missing")
+                    val r = BlackBoxCore.get().installPackageAsUser(pkg, user)
+                    out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
+                    (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space?.refreshAsync()
+                }
+                "addApk" -> {
+                    val f = File(File(ctx.cacheDir, "spacetest"), arg ?: error("file missing"))
+                    val r = BlackBoxCore.get().installPackageAsUser(f, user)
+                    out.putString("result", if (r != null && r.success) "OK ${r.packageName}" else "FAIL ${r?.msg}")
+                    (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space?.refreshAsync()
+                }
+                "launch" -> {
+                    val pkg = arg ?: error("package missing")
+                    if (extras?.getBoolean("direct", false) == true) {
+                        out.putString("result", "launchApk=" + BlackBoxCore.get().launchApk(pkg, user))
+                    } else {
+                        val store = (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space
+                        val i = store?.launchIntent(pkg, user)
+                            ?: android.content.Intent(ctx, SpaceLaunchActivity::class.java)
+                                .setAction(SpaceLaunchActivity.ACTION)
+                                .putExtra(SpaceLaunchActivity.EXTRA_PKG, pkg).putExtra(SpaceLaunchActivity.EXTRA_USER, user)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ctx.startActivity(i)
+                        out.putString("result", "started")
+                    }
+                }
+                "list" -> out.putString("result", runCatching {
+                    BlackBoxCore.get().getInstalledApplications(0, user).joinToString(",") { it.packageName }
+                }.getOrElse { "error $it" })
+                "state" -> {
+                    val f = File(File(SpaceLog.root(), "state"), "${user}_$arg.${extras?.getString("channel") ?: "launch"}")
+                    out.putString("result", if (f.isFile) f.readText().replace('\n', '|') else "none")
+                }
+                "events" -> {
+                    val f = File(SpaceLog.root(), "events.log")
+                    out.putString("result", if (f.isFile) f.readLines().takeLast(extras?.getInt("lines", 80) ?: 80).joinToString("\n") else "none")
+                }
+                "uninstall" -> {
+                    BlackBoxCore.get().uninstallPackageAsUser(arg, user)
+                    out.putString("result", "OK")
+                }
+                else -> out.putString("result", "unknown method $method")
+            }
+        } catch (t: Throwable) {
+            out.putString("result", "ERROR $t")
+        } finally {
+            Binder.restoreCallingIdentity(id)
+        }
+        return out
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        enforceShell()
+        val name = uri.lastPathSegment ?: throw IllegalArgumentException("name")
+        if (name.contains('/') || name.startsWith(".")) throw IllegalArgumentException("name")
+        val dir = File(context!!.cacheDir, "spacetest").apply { mkdirs() }
+        val f = File(dir, name)
+        return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode))
+    }
+
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, s: String?, a: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<out String>?): Int = 0
+}

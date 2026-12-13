@@ -21,6 +21,7 @@ import top.niunaijun.blackbox.fake.hook.IInjectHook;
 import top.niunaijun.blackbox.fake.service.HCallbackProxy;
 import top.niunaijun.blackbox.fake.service.IActivityClientProxy;
 import top.niunaijun.blackbox.utils.HackAppUtils;
+import top.niunaijun.blackbox.utils.SpaceLog;
 import top.niunaijun.blackbox.utils.compat.ActivityCompat;
 import top.niunaijun.blackbox.utils.compat.ActivityManagerCompat;
 import top.niunaijun.blackbox.utils.compat.ContextCompat;
@@ -125,13 +126,52 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     @Override
     public void callActivityOnCreate(Activity activity, Bundle icicle, PersistableBundle persistentState) {
         checkActivity(activity);
-        super.callActivityOnCreate(activity, icicle, persistentState);
+        try {
+            super.callActivityOnCreate(activity, icicle, persistentState);
+        } catch (Throwable t) {
+            activityFailed(activity, t);
+            throw t;
+        }
+        activityCreated(activity);
     }
 
     @Override
     public void callActivityOnCreate(Activity activity, Bundle icicle) {
         checkActivity(activity);
-        super.callActivityOnCreate(activity, icicle);
+        try {
+            super.callActivityOnCreate(activity, icicle);
+        } catch (Throwable t) {
+            activityFailed(activity, t);
+            throw t;
+        }
+        activityCreated(activity);
+    }
+
+    @Override
+    public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        try {
+            SpaceLog.state("launch", activity.getPackageName(), BActivityThread.getUserId(), "activity_resumed", activity.getClass().getName());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // Mi Parallel 1.1: launch tracking for the splash screen and the per-app log.
+    private static void activityCreated(Activity activity) {
+        try {
+            String pkg = activity.getPackageName();
+            int user = BActivityThread.getUserId();
+            SpaceLog.i("activity_create", pkg, user, activity.getClass().getName() + " in " + SpaceLog.processName());
+            SpaceLog.state("launch", pkg, user, "activity_created", activity.getClass().getName());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void activityFailed(Activity activity, Throwable t) {
+        try {
+            SpaceLog.e("activity_create_failed", activity.getPackageName(), BActivityThread.getUserId(), activity.getClass().getName(), t);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

@@ -29,6 +29,7 @@ import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.proxy.ProxyManifest;
 import top.niunaijun.blackbox.utils.FileUtils;
 import top.niunaijun.blackbox.utils.Slog;
+import top.niunaijun.blackbox.utils.SpaceLog;
 import top.niunaijun.blackbox.utils.compat.ApplicationThreadCompat;
 import top.niunaijun.blackbox.utils.compat.BundleCompat;
 import top.niunaijun.blackbox.utils.provider.ProviderCall;
@@ -72,8 +73,11 @@ public class BProcessManagerService implements ISystemService {
                 Slog.d(TAG, "init bUid = " + buid + ", bPid = " + bpid);
             }
             if (bpid == -1) {
+                SpaceLog.e("process_start_failed", packageName, userId, "no free stub process (all " + ProxyManifest.FREE_COUNT + " in use)", null);
                 throw new RuntimeException("No processes available");
             }
+            SpaceLog.i("process_start", packageName, userId, processName + " → stub :p" + bpid);
+            SpaceLog.state("launch", packageName, userId, "process_start", ":p" + bpid);
             app = new ProcessRecord(info, processName);
             app.uid = Process.myUid();
             app.bpid = bpid;
@@ -88,7 +92,8 @@ public class BProcessManagerService implements ISystemService {
                 mProcessMap.put(buid, bProcess);
             }
             if (!initAppProcessL(app)) {
-                
+                SpaceLog.e("process_start_failed", packageName, userId, "stub :p" + bpid + " did not answer the init call (provider " + app.getProviderAuthority() + ")", null);
+                SpaceLog.state("launch", packageName, userId, "failed", "stub process did not start");
                 bProcess.remove(processName);
                 mPidsSelfLocked.remove(app);
                 app = null;
@@ -173,6 +178,7 @@ public class BProcessManagerService implements ISystemService {
                 @Override
                 public void binderDied() {
                     Log.d(TAG, "App Died: " + app.processName);
+                    SpaceLog.event("W", "process_died", app.getPackageName(), app.userId, app.processName + " (stub :p" + app.bpid + ") died", null);
                     appThread.unlinkToDeath(this, 0);
                     onProcessDie(app);
                 }

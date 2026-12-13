@@ -32,7 +32,9 @@ import java.util.Map;
 
 import black.android.app.BRActivityThread;
 import black.android.os.BRUserHandle;
-import me.weishu.reflection.Reflection;
+import org.lsposed.hiddenapibypass.HiddenApiBypass;
+import top.niunaijun.blackbox.utils.SpaceLog;
+import top.niunaijun.blackbox.utils.SpaceCrashRecorder;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.app.LauncherActivity;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
@@ -59,16 +61,10 @@ import top.niunaijun.blackbox.proxy.ProxyManifest;
 import top.niunaijun.blackbox.utils.FileUtils;
 import top.niunaijun.blackbox.utils.ShellUtils;
 import top.niunaijun.blackbox.utils.Slog;
-import top.niunaijun.blackbox.utils.SimpleCrashFix;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 import top.niunaijun.blackbox.utils.compat.BundleCompat;
 
 import top.niunaijun.blackbox.utils.provider.ProviderCall;
-import top.niunaijun.blackbox.utils.StackTraceFilter;
-import top.niunaijun.blackbox.utils.SocialMediaAppCrashPrevention;
-import top.niunaijun.blackbox.utils.DexCrashPrevention;
-import top.niunaijun.blackbox.utils.NativeCrashPrevention;
-import top.niunaijun.blackbox.utils.CrashMonitor;
 import top.niunaijun.blackbox.utils.StoragePermissionHelper;
 import top.niunaijun.blackbox.utils.LogSender;
 
@@ -83,30 +79,12 @@ public class BlackBoxCore extends ClientConfiguration {
     private static Context sContext;
     
     
-    static {
-        try {
-            
-            SimpleCrashFix.installSimpleFix();
-            Slog.d(TAG, "Simple crash fix installed at class loading time");
-            
-            StackTraceFilter.install();
-            Slog.d(TAG, "Stack trace filter installed at class loading time");
-            
-            SocialMediaAppCrashPrevention.initialize();
-            Slog.d(TAG, "Social media app crash prevention initialized at class loading time");
-            
-            DexCrashPrevention.initialize();
-            Slog.d(TAG, "DEX crash prevention initialized at class loading time");
-            
-            NativeCrashPrevention.initialize();
-            Slog.d(TAG, "Native crash prevention initialized at class loading time");
-            
-            CrashMonitor.initialize();
-            Slog.d(TAG, "Comprehensive crash monitoring initialized at class loading time");
-        } catch (Exception e) {
-            Slog.w(TAG, "Failed to install simple crash fix or stack trace filter at class loading: " + e.getMessage());
-        }
-    }
+    // Mi Parallel 1.1: upstream installed six "crash prevention" handlers here (SimpleCrashFix, StackTraceFilter,
+    // SocialMediaAppCrashPrevention, DexCrashPrevention, NativeCrashPrevention, CrashMonitor). Each replaced the
+    // default uncaught-exception handler and none of them let the process die, so any exception on a guest's main
+    // thread left a frozen process with a dead Looper: the app simply never opened, and nothing was reported.
+    // They are gone; SpaceCrashRecorder records the crash (full stack trace) and hands it to the platform handler.
+
     private ProcessType mProcessType;
     private final Map<String, IBinder> mServices = new HashMap<>();
     private Thread.UncaughtExceptionHandler mExceptionHandler;
@@ -851,9 +829,9 @@ public class BlackBoxCore extends ClientConfiguration {
 
         sContext = context;
         mClientConfiguration = clientConfiguration;
-        
-        
-        installSystemHooks();
+        SpaceLog.init(context);
+        SpaceCrashRecorder.install();
+
         
         initNotificationManager();
 
@@ -963,8 +941,6 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public void doCreate() {
-        
-        installSystemHooks();
         
         
         long startTime = System.currentTimeMillis();
@@ -1117,9 +1093,20 @@ public class BlackBoxCore extends ClientConfiguration {
 
         Intent launchIntentForPackage = getBPackageManager().getLaunchIntentForPackage(packageName, userId);
         if (launchIntentForPackage == null) {
+            SpaceLog.e("launch_failed", packageName, userId, "no launcher activity found in the space (is the app installed in this space?)", null);
+            SpaceLog.state("launch", packageName, userId, "failed", "no launcher activity");
             return false;
         }
-        startActivity(launchIntentForPackage, userId);
+        SpaceLog.i("launch_request", packageName, userId, "→ " + launchIntentForPackage.getComponent()
+                + " (hidden-api exemption " + (sHiddenApiExempt ? "on" : "OFF") + ")");
+        SpaceLog.state("launch", packageName, userId, "requested", String.valueOf(launchIntentForPackage.getComponent()));
+        try {
+            startActivity(launchIntentForPackage, userId);
+        } catch (Throwable t) {
+            SpaceLog.e("launch_failed", packageName, userId, "startActivity failed", t);
+            SpaceLog.state("launch", packageName, userId, "failed", String.valueOf(t));
+            return false;
+        }
         return true;
     }
     public boolean isInstalled(String packageName, int userId) {
@@ -1629,28 +1616,41 @@ public class BlackBoxCore extends ClientConfiguration {
     }
     
     
-    public static void installSystemHooks() {
+    private static volatile boolean sHiddenApiExempt = false;
+
+    /** Exempts every hidden API for this process (idempotent). Safe to call from any process, as early as possible. */
+    public static boolean exemptHiddenApi() {
+        if (sHiddenApiExempt || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return sHiddenApiExempt = true;
         try {
-            SimpleCrashFix.installSimpleFix();
-            Slog.d(TAG, "System hooks installed successfully");
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to install system hooks", e);
+            sHiddenApiExempt = HiddenApiBypass.addHiddenApiExemptions("");
+        } catch (Throwable t) {
+            Slog.w(TAG, "HiddenApiBypass failed: " + t);
         }
+        return sHiddenApiExempt;
     }
-    
-    
+
+    public static boolean isHiddenApiExempt() {
+        return sHiddenApiExempt;
+    }
+
     private void setEssentialProperties(Context context, ClientConfiguration clientConfiguration) {
         if (clientConfiguration == null) {
             throw new IllegalArgumentException("ClientConfiguration is null!");
         }
 
-        if(!NativeCore.disableHiddenApi()){
+        // Mi Parallel 1.1: hidden-API exemption. FreeReflection's meta-reflection (me.weishu BootstrapClass) is denied
+        // on Android 14+ and the native libart symbol lookup is not exported on many builds (HyperOS 2: "Didn't find
+        // setHiddenApiExemptions in any form"), so the runtime's reflection on ActivityThread & co. silently failed.
+        // LSPosed's HiddenApiBypass (Apache-2.0) uses Unsafe + a stub-class trick that works on Android 9-16.
+        boolean exempted = exemptHiddenApi();
+        if (!exempted) {
             try {
-                Reflection.unseal(context);
+                exempted = NativeCore.disableHiddenApi();
             } catch (Throwable t) {
-                Slog.w(TAG, "Reflection.unseal failed: " + t.getMessage());
+                Slog.w(TAG, "native hidden-api fallback failed: " + t);
             }
         }
+        SpaceLog.event(exempted ? "I" : "E", "hidden_api", null, -1, exempted ? "exemption active" : "exemption FAILED - the runtime cannot reach hidden framework APIs");
 
         try {
             NativeCore.disableResourceLoading();

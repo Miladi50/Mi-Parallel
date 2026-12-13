@@ -38,6 +38,10 @@ public class NativeCore {
     
     public static native boolean disableResourceLoading();
 
+    /** Mi Parallel: properties reported to this guest process (key, value, key, value, ...). Returns false when the
+     *  native hook is unavailable (x86_64 builds); the Java-level Build fields are spoofed regardless. */
+    public static native boolean setSpoofProps(String[] keyValues);
+
 
     @Keep
     public static int getCallingUid(int origCallingUid) {

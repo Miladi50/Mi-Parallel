@@ -63,6 +63,7 @@ import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.app.configuration.AppLifecycleCallback;
 import top.niunaijun.blackbox.app.dispatcher.AppServiceDispatcher;
 import top.niunaijun.blackbox.core.CrashHandler;
+import top.niunaijun.blackbox.utils.SpaceLog;
 import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.NativeCore;
@@ -362,6 +363,24 @@ public class BActivityThread extends IBActivityThread.Stub {
             CrashHandler.create();
         } catch (Throwable ignored) {
         }
+        long bindStart = System.currentTimeMillis();
+        SpaceLog.i("process_bind", packageName, getUserId(), "binding " + processName + " pid=" + android.os.Process.myPid());
+        SpaceLog.state("launch", packageName, getUserId(), "binding", processName);
+        try {
+            handleBindApplicationInner(packageName, processName);
+            SpaceLog.i("app_created", packageName, getUserId(), "Application.onCreate done in " + (System.currentTimeMillis() - bindStart) + " ms ("
+                    + (mInitialApplication == null ? "?" : mInitialApplication.getClass().getName()) + ")");
+            SpaceLog.state("launch", packageName, getUserId(), "app_created", processName);
+        } catch (Throwable t) {
+            SpaceLog.e("bind_failed", packageName, getUserId(), "starting the app failed in " + processName, t);
+            SpaceLog.state("launch", packageName, getUserId(), "failed", String.valueOf(t));
+            if (t instanceof RuntimeException) throw (RuntimeException) t;
+            if (t instanceof Error) throw (Error) t;
+            throw new RuntimeException(t);
+        }
+    }
+
+    private void handleBindApplicationInner(String packageName, String processName) {
 
         PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, PackageManager.GET_PROVIDERS, BActivityThread.getUserId());
         ApplicationInfo applicationInfo = packageInfo.applicationInfo;

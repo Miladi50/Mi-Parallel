@@ -1,9 +1,13 @@
 LOCAL_PATH := $(call my-dir)
 
+# Dobby (Apache-2.0) is shipped prebuilt for ARM only. On x86_64 (emulator / CI smoke test) the inline hook used by
+# VirtualSpoof is replaced by a stub (Utils/DobbyStub.c) and property spoofing falls back to the Java layer.
+ifneq ($(TARGET_ARCH_ABI),x86_64)
 include $(CLEAR_VARS)
 LOCAL_MODULE := libdobby
 LOCAL_SRC_FILES := Dobby/$(TARGET_ARCH_ABI)/libdobby.a
 include $(PREBUILT_STATIC_LIBRARY)
+endif
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := xdl
@@ -43,6 +47,9 @@ Hook/UnixFileSystemHook.cpp \
 Hook/BinderHook.cpp \
 Hook/BaseHook.cpp \
 JniHook/JniHook.cpp
+ifeq ($(TARGET_ARCH_ABI),x86_64)
+LOCAL_SRC_FILES += Utils/DobbyStub.c
+endif
 
 LOCAL_C_INCLUDES += $(LOCAL_PATH)
 LOCAL_CFLAGS += -Wno-error=format-security -fvisibility=hidden -ffunction-sections -fdata-sections -w -std=c++17
@@ -51,6 +58,10 @@ LOCAL_LDFLAGS += -Wl,--gc-sections,--strip-all,-z,max-page-size=16384
 LOCAL_ARM_MODE := arm
 
 LOCAL_CPP_FEATURES := exceptions
+ifeq ($(TARGET_ARCH_ABI),x86_64)
+LOCAL_STATIC_LIBRARIES := xdl
+else
 LOCAL_STATIC_LIBRARIES := libdobby xdl
+endif
 LOCAL_LDLIBS := -llog -landroid -lz
 include $(BUILD_SHARED_LIBRARY)

@@ -9,7 +9,8 @@ android {
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Release: ARM only. The CI emulator smoke test builds with -Pmp.abis=x86_64 (see .github/workflows/build.yml).
+        ndk { abiFilters += ((project.findProperty("mp.abis") as String?) ?: "arm64-v8a,armeabi-v7a").split(",").map { it.trim() } }
     }
     buildFeatures { aidl = true }
     buildTypes { release { isMinifyEnabled = false } }
@@ -34,6 +35,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.moandjiezana.toml:toml4j:0.7.2")
-    // tiann/FreeReflection (MIT): hidden-API restriction bypass used by BlackBoxCore
-    implementation("com.github.tiann:FreeReflection:3.2.2")
+    // LSPosed AndroidHiddenApiBypass (Apache-2.0): hidden-API exemption on Android 9-16 (replaces FreeReflection,
+    // whose meta-reflection is denied on Android 14+ for targetSdk 35 apps).
+    api("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
 }

@@ -29,6 +29,7 @@ import java.util.UUID;
 import black.android.app.BRActivityManagerNative;
 import black.android.app.BRIActivityManager;
 import black.com.android.internal.BRRstyleable;
+import top.niunaijun.blackbox.utils.SpaceLog;
 import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.core.system.BProcessManagerService;
 import top.niunaijun.blackbox.core.system.ProcessRecord;
@@ -271,6 +272,7 @@ public class ActivityStack {
         ProxyActivityRecord stubRecord = new ProxyActivityRecord(userId, info, intent, record);
         ProcessRecord targetApp = BProcessManagerService.get().startProcessLocked(info.packageName, info.processName, userId, -1, Binder.getCallingPid());
         if (targetApp == null) {
+            SpaceLog.e("launch_failed", info.packageName, userId, "could not create a process for " + info.name, null);
             throw new RuntimeException("Unable to create process, name:" + info.name);
         }
         return getStartStubActivityIntentInner(intent, targetApp.bpid, userId, stubRecord, info);
@@ -286,7 +288,12 @@ public class ActivityStack {
         shadow.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         shadow.addFlags(launchMode);
 
-        BlackBoxCore.getContext().startActivity(shadow);
+        try {
+            BlackBoxCore.getContext().startActivity(shadow);
+        } catch (Throwable t) {
+            SpaceLog.e("launch_failed", activityInfo.packageName, userId, "the system refused to start the stub activity", t);
+            throw t;
+        }
         return 0;
     }
 
@@ -315,7 +322,7 @@ public class ActivityStack {
             BRIActivityManager.get(BRActivityManagerNative.get().getDefault()).startActivity(appThread, BlackBoxCore.getHostPkg(), intent,
                     resolvedType, resultTo, resultWho, requestCode, flags, null, options);
         } catch (Throwable e) {
-            e.printStackTrace();
+            SpaceLog.e("launch_failed", null, -1, "startActivity (source task) failed for " + intent.getComponent(), e);
         }
         return 0;
     }
@@ -361,6 +368,7 @@ public class ActivityStack {
             }
         }
         ProxyActivityRecord.saveStub(shadow, intent, target.mActivityInfo, target.mActivityRecord, target.mUserId);
+        SpaceLog.i("stub_activity", activityInfo.packageName, userId, activityInfo.name + " → " + shadow.getComponent().getShortClassName());
         return shadow;
     }
 

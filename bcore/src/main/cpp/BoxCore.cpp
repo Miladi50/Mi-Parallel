@@ -15,6 +15,7 @@
 #include <Hook/RuntimeHook.h>
 #include "Utils/HexDump.h"
 #include "hidden_api.h"
+#include "Utils/VirtualSpoof.h"
 
 struct {
     JavaVM *vm;
@@ -131,7 +132,30 @@ bool disableResourceLoading(JNIEnv *env, jclass clazz) {
     return true;
 }
 
+// Mi Parallel: per-guest property spoofing. kv = [key0, value0, key1, value1, ...]
+jboolean setSpoofProps(JNIEnv *env, jclass clazz, jobjectArray kv) {
+    std::map<std::string, std::string> props;
+    if (kv != nullptr) {
+        jsize n = env->GetArrayLength(kv);
+        for (jsize i = 0; i + 1 < n; i += 2) {
+            auto k = (jstring) env->GetObjectArrayElement(kv, i);
+            auto v = (jstring) env->GetObjectArrayElement(kv, i + 1);
+            if (k && v) {
+                const char *ks = env->GetStringUTFChars(k, nullptr);
+                const char *vs = env->GetStringUTFChars(v, nullptr);
+                props[ks] = vs;
+                env->ReleaseStringUTFChars(k, ks);
+                env->ReleaseStringUTFChars(v, vs);
+            }
+            if (k) env->DeleteLocalRef(k);
+            if (v) env->DeleteLocalRef(v);
+        }
+    }
+    return virtual_spoof_set(props) ? JNI_TRUE : JNI_FALSE;
+}
+
 static JNINativeMethod gMethods[] = {
+        {"setSpoofProps", "([Ljava/lang/String;)Z",               (void *) setSpoofProps},
         {"disableHiddenApi", "()Z",                               (void *) disableHiddenApi},
         {"disableResourceLoading", "()Z",                         (void *) disableResourceLoading},
         {"hideXposed", "()V",                                     (void *) hideXposed},

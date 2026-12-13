@@ -1,0 +1,67 @@
+package top.niunaijun.blackbox.utils;
+
+import android.os.Build;
+import android.os.Process;
+
+import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.app.BActivityThread;
+
+/**
+ * Mi Parallel 1.1: records uncaught exceptions of every runtime process (full stack trace, which guest app, which
+ * process) into {@link SpaceLog} and then passes them on to the handler that was installed before - normally the
+ * platform's, which ends the process and lets Android show its usual "app has stopped" dialog. It never swallows a
+ * crash: a swallowed main-thread exception leaves a frozen process that looks like "the app does not open".
+ */
+public final class SpaceCrashRecorder implements Thread.UncaughtExceptionHandler {
+    private static volatile boolean sInstalled;
+    private final Thread.UncaughtExceptionHandler mPrevious;
+
+    private SpaceCrashRecorder(Thread.UncaughtExceptionHandler previous) {
+        mPrevious = previous;
+    }
+
+    public static synchronized void install() {
+        if (sInstalled) return;
+        sInstalled = true;
+        Thread.setDefaultUncaughtExceptionHandler(new SpaceCrashRecorder(Thread.getDefaultUncaughtExceptionHandler()));
+    }
+
+    @Override
+    public void uncaughtException(Thread thread, Throwable throwable) {
+        try {
+            record(thread, throwable);
+        } catch (Throwable ignored) {
+        }
+        if (mPrevious != null && mPrevious != this) {
+            mPrevious.uncaughtException(thread, throwable);
+        } else {
+            Process.killProcess(Process.myPid());
+            System.exit(10);
+        }
+    }
+
+    public static void record(Thread thread, Throwable throwable) {
+        String pkg = null;
+        int user = -1;
+        try {
+            if (BlackBoxCore.get().isBlackProcess()) {
+                pkg = BActivityThread.getAppPackageName();
+                user = BActivityThread.getUserId();
+            }
+        } catch (Throwable ignored) {
+        }
+        String proc = SpaceLog.processName();
+        StringBuilder sb = new StringBuilder();
+        sb.append("Mi Parallel crash report\n");
+        sb.append("app: ").append(pkg == null ? "(Mi Parallel itself)" : pkg).append("  space: ").append(user).append('\n');
+        sb.append("process: ").append(proc).append("  pid: ").append(Process.myPid()).append("  thread: ").append(thread == null ? "?" : thread.getName()).append('\n');
+        sb.append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" (").append(Build.DEVICE).append(")  Android ")
+                .append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append('\n');
+        sb.append("time: ").append(new java.util.Date()).append("\n\n");
+        sb.append(SpaceLog.stackTrace(throwable));
+        java.io.File f = SpaceLog.crashFile(pkg == null ? "host" : pkg, user, "java", sb.toString());
+        SpaceLog.event("E", "crash", pkg, user, "uncaught " + throwable + " on " + (thread == null ? "?" : thread.getName())
+                + (f == null ? "" : " → " + f.getName()), throwable);
+        if (pkg != null) SpaceLog.state("launch", pkg, user, "crashed", String.valueOf(throwable) + (f == null ? "" : "|" + f.getName()));
+    }
+}
