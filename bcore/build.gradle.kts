@@ -5,7 +5,9 @@ plugins { id("com.android.library") }
 android {
     namespace = "top.niunaijun.blackbox"
     compileSdk = 35
-    ndkVersion = "29.0.13846066"
+    // -Pmp.skipNative=true: compile-only check on hosts without an NDK (the APK would lack libblackbox.so).
+    val skipNative = (project.findProperty("mp.skipNative") as String?) == "true"
+    if (!skipNative) ndkVersion = "29.0.13846066"
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
@@ -14,7 +16,7 @@ android {
     }
     buildFeatures { aidl = true }
     buildTypes { release { isMinifyEnabled = false } }
-    externalNativeBuild { ndkBuild { path = file("src/main/cpp/Android.mk") } }
+    if (!skipNative) externalNativeBuild { ndkBuild { path = file("src/main/cpp/Android.mk") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
