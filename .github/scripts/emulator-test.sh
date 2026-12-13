@@ -159,6 +159,8 @@ uitap() {  # uitap <dumpfile> <text>
 if adb shell pm path "$UI_PKG" > /dev/null 2>&1; then
   log "== add through the real UI ($UI_PKG)"
   log "remove from space first: $(call uninstall --arg "$UI_PKG")"
+  log "dismiss the welcome card: $(call onboarded)"
+  adb shell am force-stop "$HOST"; sleep 1
   adb shell input keyevent KEYCODE_HOME; sleep 1
   adb shell am start -n "$HOST/com.milad.micloner.MainActivity" > /dev/null 2>&1; sleep 4
   uidump "$OUT/ui-add-0.xml"

@@ -48,6 +48,13 @@ class SpaceTestProvider : ContentProvider() {
                     out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
                     (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
                 }
+                "onboarded" -> {
+                    // adb hook for the CI UI test: mark the welcome card as seen, so the grid (and its Add
+                    // tile) is what the space screen shows.
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    store.onboardingDone = extras?.getBoolean("on", true) ?: true
+                    out.putString("result", "onboardingDone=${store.onboardingDone}")
+                }
                 "addq" -> {
                     // adb hook for the CI test: add through the REAL add pipeline the Add button uses
                     // (SpaceStore.queue), not the engine call underneath it, so a tap that queues nothing
