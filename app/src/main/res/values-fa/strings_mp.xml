@@ -104,6 +104,8 @@
     <string name="space_launch_failed">اجرای برنامه در فضا ممکن نشد. برای دیدن علت، گزارش‌ها را باز کنید.</string>
     <string name="space_unavailable_failed">موتور فضای موازی روی این گوشی اجرا نشد. علت در گزارش آمده است.</string>
     <string name="upd_dialog_title">نسخهٔ %1$s می پارالل آماده است</string>
+    <string name="ch_space_engine">موتور فضای موازی</string>
+    <string name="space_engine_running">فضای موازی در حال اجراست</string>
     <string name="lang_fa">فارسی</string>
     <string name="lang_en">English</string>
 </resources>

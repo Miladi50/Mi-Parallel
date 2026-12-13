@@ -104,6 +104,8 @@
     <string name="space_launch_failed">The app could not be started in the space. Open Logs to see why.</string>
     <string name="space_unavailable_failed">The parallel engine could not start on this phone. The log shows why.</string>
     <string name="upd_dialog_title">Mi Parallel %1$s is ready</string>
+    <string name="ch_space_engine">Parallel space engine</string>
+    <string name="space_engine_running">The parallel space is running</string>
     <string name="lang_fa">فارسی</string>
     <string name="lang_en">English</string>
 </resources>

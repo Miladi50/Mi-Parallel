@@ -30,7 +30,7 @@ compile-only check without the NDK).
 
 ## CI
 `.github/workflows/build.yml`: signed release APK on every push (artifact), emulator smoke test on API 30 / 34 / 35
-(`.github/scripts/emulator-test.sh`), GitHub Release for `v*` tags, `workflow_dispatch` with `release=true`, or a push to
+(`.github/scripts/emulator-test.sh`: adds the test guest and two F-Droid apps through `SpaceTestProvider`, launches them through the launch splash, checks `activity_resumed` and the guest UI, and checks that a crash report is turned into a notification via `fakecrash`), GitHub Release for `v*` tags, `workflow_dispatch` with `release=true`, or a push to
 `main` whose message contains `[release]`.
 
 ## Icon

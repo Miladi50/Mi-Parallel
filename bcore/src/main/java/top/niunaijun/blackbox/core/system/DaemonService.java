@@ -20,8 +20,8 @@ public class DaemonService extends Service {
     public static final String TAG = "DaemonService";
     private static final int NOTIFY_ID = BlackBoxCore.getHostPkg().hashCode();
     private static final String CHANNEL_ID = "blackbox_daemon_channel";
-    private static final String CHANNEL_NAME = "BlackBox Daemon Service";
-    private static final String CHANNEL_DESCRIPTION = "Keeps BlackBox core services running";
+    private static final String CHANNEL_NAME = "Mi Parallel";
+    private static final String CHANNEL_DESCRIPTION = "Keeps the parallel space running";
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -78,7 +78,7 @@ public class DaemonService extends Service {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    CHANNEL_NAME,
+                    hostString("ch_space_engine", CHANNEL_NAME),
                     NotificationManager.IMPORTANCE_LOW
                 );
                 channel.setDescription(CHANNEL_DESCRIPTION);
@@ -116,12 +116,31 @@ public class DaemonService extends Service {
     }
 
     
+    /** Mi Parallel: texts and icon of the host app (localized), with a fallback. */
+    private String hostString(String name, String fallback) {
+        try {
+            int id = getResources().getIdentifier(name, "string", getPackageName());
+            if (id != 0) return getString(id);
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private int hostDrawable(String name, int fallback) {
+        try {
+            int id = getResources().getIdentifier(name, "drawable", getPackageName());
+            if (id != 0) return id;
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
     private Notification createNotification() {
         try {
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("BlackBox Core")
-                .setContentText("Core services are running")
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(hostString("app_name", "Mi Parallel"))
+                .setContentText(hostString("space_engine_running", "The parallel space is running"))
+                .setSmallIcon(hostDrawable("ic_notification", android.R.drawable.ic_dialog_info))
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setOngoing(true)
                 .setAutoCancel(false);
