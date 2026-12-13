@@ -183,7 +183,7 @@ private fun MockContent() {
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.clip(CircleShape).background(c.primary).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                    Text(stringResource(R.string.action_clone), style = MaterialTheme.typography.labelSmall, color = c.onPrimary, maxLines = 1)
+                    Text(stringResource(R.string.sample_action), style = MaterialTheme.typography.labelSmall, color = c.onPrimary, maxLines = 1)
                 }
             }
             repeat(2) { i ->

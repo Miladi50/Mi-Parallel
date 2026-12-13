@@ -34,8 +34,6 @@ keystore.properties
 *.apks
 *.ap_
 *.dex
-!app/src/main/assets/probe/idprobe.apk
-!engine/src/test/resources/*.apk
 output-metadata.json
 
 # Python / misc

@@ -224,30 +224,6 @@ fun navClearance(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp + 14.dp + 28.dp
 
 /**
- * v2.0.0 #5: icon of the app a clone is built from. An installed app draws as [AppIcon]; an app picked as a FILE
- * (.apk / .apks / .apkm / .xapk, not installed) is read from its APKs — base and splits together — so bundles show their
- * real icon on the building screens instead of an empty tile.
- */
-@Composable
-fun SourceIcon(packageName: String, fromFile: Boolean, apks: List<java.io.File>, size: Dp, modifier: Modifier = Modifier) {
-    if (!fromFile) { AppIcon(packageName, size, modifier); return }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val px = with(LocalDensity.current) { size.roundToPx() }
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, apks, px) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                com.milad.micloner.core.ArchiveIcons.load(context, apks).icon
-                    ?.let { com.milad.micloner.core.IconRenderer.drawableToBitmap(it, px) }?.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-    val b = bitmap
-    if (b != null) Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Image(b, contentDescription = null, modifier = Modifier.size(size), filterQuality = FilterQuality.Medium)
-    } else AppIcon(packageName, size, modifier)
-}
-
-/**
  * v2.0.0: one friendly empty state for lists and grids — an icon in a soft tinted circle over a short line of text,
  * instead of bare grey text.
  */

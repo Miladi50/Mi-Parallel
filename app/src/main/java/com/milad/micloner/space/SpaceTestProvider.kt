@@ -45,20 +45,20 @@ class SpaceTestProvider : ContentProvider() {
                     val pkg = arg ?: error("package missing")
                     val r = BlackBoxCore.get().installPackageAsUser(pkg, user)
                     out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
-                    (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space?.refreshAsync()
+                    (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
                 }
                 "addApk" -> {
                     val f = File(File(ctx.cacheDir, "spacetest"), arg ?: error("file missing"))
                     val r = BlackBoxCore.get().installPackageAsUser(f, user)
                     out.putString("result", if (r != null && r.success) "OK ${r.packageName}" else "FAIL ${r?.msg}")
-                    (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space?.refreshAsync()
+                    (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
                 }
                 "launch" -> {
                     val pkg = arg ?: error("package missing")
                     if (extras?.getBoolean("direct", false) == true) {
                         out.putString("result", "launchApk=" + BlackBoxCore.get().launchApk(pkg, user))
                     } else {
-                        val store = (ctx.applicationContext as? com.milad.micloner.MiClonerApp)?.space
+                        val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space
                         val i = store?.launchIntent(pkg, user)
                             ?: android.content.Intent(ctx, SpaceLaunchActivity::class.java)
                                 .setAction(SpaceLaunchActivity.ACTION)

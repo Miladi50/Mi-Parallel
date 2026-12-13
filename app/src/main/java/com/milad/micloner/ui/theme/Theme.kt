@@ -314,7 +314,7 @@ private fun animated(t: ColorScheme): ColorScheme = t.copy(
 
 /**
  * v2.1.0: the colour scheme for a theme in light or dark, the way the whole app draws it — preset / My theme /
- * brand palette or the phone's wallpaper colours, then the contrast level, then pure black. Shared by [MiClonerTheme]
+ * brand palette or the phone's wallpaper colours, then the contrast level, then pure black. Shared by [MiParallelTheme]
  * and the Appearance preview (which shows the other mode too).
  */
 @Composable
@@ -334,7 +334,7 @@ fun miColorScheme(settings: AppSettings, themeId: String, myThemesJson: String, 
 }
 
 @Composable
-fun MiClonerTheme(
+fun MiParallelTheme(
     settings: AppSettings,
     themeId: String = "ayineh",
     myThemesJson: String = "[]",

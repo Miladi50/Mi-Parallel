@@ -67,8 +67,11 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     val apps: StateFlow<Map<Int, List<SpaceApp>>?> = _apps.asStateFlow()
 
     private val _busy = MutableStateFlow<String?>(null)
-    /** Label of the app being added right now (for progress). */
+    /** Label of a long space-wide task (Google services) for its progress card. */
     val busy: StateFlow<String?> = _busy.asStateFlow()
+
+    /** Apps being added (one card per app with its stage; multi-select adds several). */
+    val queue = AddQueue(context, scope, this)
 
     val available: Boolean get() = SpaceEngine.ready
     val unavailableReason: String?
@@ -176,7 +179,6 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     /** Adds a phone app to the space: the runtime uses the installed APKs (base + splits) in place, nothing is copied. */
     suspend fun addInstalled(pkg: String, userId: Int, label: String): AddResult = withContext(Dispatchers.IO) {
         if (pkg == context.packageName) return@withContext AddResult.Failed(pkg, "self")
-        _busy.value = label
         try {
             val r = BlackBoxCore.get().installPackageAsUser(pkg, userId)
             if (r != null && r.success) {
@@ -186,21 +188,21 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         } catch (t: Throwable) {
             AddResult.Failed(pkg, t.message ?: t.javaClass.simpleName)
         } finally {
-            _busy.value = null
             refresh()
         }
     }
 
     /** Adds an APK file (an app that is not installed on the phone: incognito install). */
     suspend fun addApkFile(apk: File, userId: Int): AddResult = withContext(Dispatchers.IO) {
-        _busy.value = apk.name
         try {
             val r = BlackBoxCore.get().installPackageAsUser(apk, userId)
-            if (r != null && r.success) AddResult.Ok(r.packageName ?: apk.name) else AddResult.Failed(apk.name, r?.msg ?: "unknown")
+            if (r != null && r.success) {
+                r.packageName?.let { pkg -> editSpace(userId) { s -> val a = s.optJSONArray("order") ?: JSONArray(); a.put(pkg); s.put("order", a) } }
+                AddResult.Ok(r.packageName ?: apk.name)
+            } else AddResult.Failed(apk.name, r?.msg ?: "unknown")
         } catch (t: Throwable) {
             AddResult.Failed(apk.name, t.message ?: t.javaClass.simpleName)
         } finally {
-            _busy.value = null
             refresh()
         }
     }
@@ -257,6 +259,11 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         try { runCatching { BlackBoxCore.get().installGms(userId)?.success == true }.getOrDefault(false) } finally { _busy.value = null; refresh() }
     }
     suspend fun removeGms(userId: Int): Boolean = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().uninstallGms(userId) }.getOrDefault(false).also { refresh() } }
+
+    /** The app as the space shows it (null when it is not in that space). */
+    fun find(pkg: String, userId: Int): SpaceApp? = _apps.value?.get(userId)?.firstOrNull { it.packageName == pkg }
+
+    fun spaceName(userId: Int): String? = _spaces.value.firstOrNull { it.id == userId }?.name?.takeIf { it.isNotBlank() }
 
     // ---- shortcuts --------------------------------------------------------------------------------------------
 

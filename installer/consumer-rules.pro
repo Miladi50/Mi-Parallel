@@ -1,6 +1,0 @@
--keep class com.milad.micloner.installer.InstallResultReceiver { *; }
--keep class rikka.shizuku.** { *; }
--keep class moe.shizuku.** { *; }
--keep class org.lsposed.hiddenapibypass.** { *; }
--dontwarn rikka.**
--dontwarn org.lsposed.hiddenapibypass.**

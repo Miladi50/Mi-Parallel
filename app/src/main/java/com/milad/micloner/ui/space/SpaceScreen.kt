@@ -75,7 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.milad.micloner.MiClonerApp
+import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
 import com.milad.micloner.space.SpaceApp
 import com.milad.micloner.space.SpaceInfo
@@ -102,13 +102,13 @@ fun launchInSpace(context: Context, store: SpaceStore, app: SpaceApp) {
 
 /**
  * Mi Parallel's home: the parallel space. A grid of the apps added to the selected space — tap to open, long-press for
- * options, "+" to add apps — with space chips on top, and "Clone as separate app" (repackage) as the second mode.
+ * options, "+" to add apps — with space chips on top and a progress card while apps are being added.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
+fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickApk: Boolean = false, onPickApkConsumed: () -> Unit = {}) {
     val context = LocalContext.current
-    val store = (context.applicationContext as MiClonerApp).space ?: return
+    val store = (context.applicationContext as MiParallelApp).space ?: return
     val c = MaterialTheme.colorScheme
     val ex = LocalMiExtras.current
     val scope = rememberCoroutineScope()
@@ -116,6 +116,7 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
     val spaces by store.spaces.collectAsState()
     val allApps by store.apps.collectAsState()
     val busy by store.busy.collectAsState()
+    val jobs by store.queue.jobs.collectAsState()
     var selected by remember { mutableStateOf(store.selectedSpace) }
     if (spaces.isNotEmpty() && spaces.none { it.id == selected }) selected = spaces.first().id
     val space = spaces.firstOrNull { it.id == selected } ?: SpaceInfo(0, "", 0)
@@ -130,6 +131,7 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
     var onboarding by remember { mutableStateOf(!store.onboardingDone) }
 
     LaunchedEffect(Unit) { store.refresh() }
+    LaunchedEffect(pickApk) { if (pickApk) { adding = true; onPickApkConsumed() } }
 
     Box(Modifier.fillMaxSize().background(c.background)) {
         Canvas(Modifier.fillMaxWidth().height(380.dp)) {
@@ -151,7 +153,7 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
                 SpaceChips(spaces, selected, onSelect = { selected = it; store.selectedSpace = it }, onNew = { newSpace = true }, enabled = store.available)
             }
             if (!store.available) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "unavailable") { UnavailableCard(store.unavailableReason, onOpenApps) }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "unavailable") { UnavailableCard(store.unavailableReason) { onViewLog(null) } }
             }
             if (onboarding && store.available) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "onboarding") {
@@ -170,6 +172,9 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
                     }
                 }
             }
+            if (jobs.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "queue") { QueueCard(jobs, onClick = onShowProgress) }
+            }
             if (store.available) {
                 items(apps, key = { it.key }) { app ->
                     SpaceTile(
@@ -181,7 +186,7 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
                     )
                 }
                 item(key = "add") { AddTile(onClick = { adding = true }) }
-                if (apps.isEmpty() && busy == null) {
+                if (apps.isEmpty() && busy == null && jobs.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
                         com.milad.micloner.ui.components.EmptyHint(
                             R.drawable.ms_layers, stringResource(R.string.space_empty),
@@ -201,13 +206,12 @@ fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
                     }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "modes") { ModesCard(onCloneAsApp = onOpenApps) }
         }
     }
 
-    if (adding) AddAppsSheet(store, space, onDismiss = { adding = false })
+    if (adding) AddAppsSheet(store, space, onDismiss = { adding = false }, onStarted = onShowProgress)
     optionsFor?.let { app ->
-        AppOptionsSheet(store, app, spaces, onDismiss = { optionsFor = null }, onCloneAsApp = { optionsFor = null; onCloneAsApp(app.packageName) })
+        AppOptionsSheet(store, app, spaces, onDismiss = { optionsFor = null }, onViewLog = { optionsFor = null; onViewLog(app.packageName) })
     }
     if (spaceSettings) SpaceSettingsSheet(store, space, onDismiss = { spaceSettings = false })
     if (newSpace) NameDialog(
@@ -357,7 +361,7 @@ private fun Step(n: Int, icon: Int, text: Int) {
 }
 
 @Composable
-private fun UnavailableCard(reason: String?, onOpenApps: () -> Unit) {
+private fun UnavailableCard(reason: String?, onViewLog: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(24.dp), color = c.errorContainer.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {
@@ -376,26 +380,48 @@ private fun UnavailableCard(reason: String?, onOpenApps: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = c.onErrorContainer,
             )
             Spacer(Modifier.height(10.dp))
-            FilledTonalButton(onClick = onOpenApps, shape = CircleShape) { Text(stringResource(R.string.space_mode_clone_action)) }
+            FilledTonalButton(onClick = onViewLog, shape = CircleShape) { Text(stringResource(R.string.logs_view)) }
         }
     }
 }
 
-/** The second mode: a repackaged copy installed next to the original (Mi Cloner's engine). */
+/** Apps being added: stacked icons, "Adding 2 of 5" / "3 added · 1 failed"; tap for the per-app progress sheet. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ModesCard(onCloneAsApp: () -> Unit) {
+private fun QueueCard(jobs: List<com.milad.micloner.space.AddJob>, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Row(Modifier.clickable(onClick = onCloneAsApp).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.tertiaryContainer), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ms_content_copy), null, tint = c.onTertiaryContainer)
+    val done = jobs.count { it.stage == com.milad.micloner.space.AddStage.DONE }
+    val failed = jobs.count { it.stage == com.milad.micloner.space.AddStage.FAILED }
+    val active = jobs.firstOrNull { !it.stage.finished }
+    val overall = jobs.sumOf { it.stage.progress.toDouble() }.toFloat() / jobs.size.coerceAtLeast(1)
+    Surface(shape = RoundedCornerShape(24.dp), color = if (active == null && failed > 0) c.errorContainer.copy(alpha = 0.7f) else c.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.clickable(onClick = onClick).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width((40 + 14 * (jobs.size.coerceAtMost(3) - 1)).dp).height(40.dp)) {
+                    jobs.take(3).forEachIndexed { i, j ->
+                        val b = j.icon
+                        Box(Modifier.offset(x = (14 * i).dp).size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.surface).padding(2.dp)) {
+                            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (active != null) stringResource(R.string.queue_adding, "\u2068${active.label}\u2069") else stringResource(R.string.queue_finished),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.queue_summary, done, jobs.size) + if (failed > 0) " · " + stringResource(R.string.queue_failed_n, failed) else "",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    )
+                }
+                Icon(painterResource(R.drawable.ms_chevron_right), null, tint = c.onSurfaceVariant)
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.space_mode_clone_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.space_mode_clone_body), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            if (active != null) {
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.LinearWavyProgressIndicator(progress = { overall }, modifier = Modifier.fillMaxWidth())
             }
-            Icon(painterResource(R.drawable.ms_chevron_right), null, tint = c.onSurfaceVariant)
         }
     }
 }

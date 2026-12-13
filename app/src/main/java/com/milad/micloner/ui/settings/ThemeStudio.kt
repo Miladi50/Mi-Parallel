@@ -420,7 +420,7 @@ private fun TextSizePreview(factor: Float) {
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
-            com.milad.micloner.ui.components.StatusPill(stringResource(R.string.clone_installed), c.tertiaryContainer, c.onTertiaryContainer)
+            com.milad.micloner.ui.components.StatusPill(stringResource(R.string.sample_running), c.tertiaryContainer, c.onTertiaryContainer)
         }
     }
 }

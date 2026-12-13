@@ -83,40 +83,12 @@ android {
     }
     packaging {
         resources { excludes += listOf("META-INF/*.version", "META-INF/LICENSE*", "META-INF/NOTICE*", "DebugProbesKt.bin") }
-        // v1.5.0: native libs (zstd) stored compressed → smaller download
+        // native libs stored compressed → smaller download (extracted at install time)
         jniLibs { useLegacyPackaging = true }
     }
 }
 
-// The clone data helper (clonestub → d8) is bundled as assets/stub/micloner-stub.dex and appended to clones.
-abstract class StubAssetTask : DefaultTask() {
-    @get:InputFile abstract val dex: RegularFileProperty
-    @get:InputFile abstract val loaderDex: RegularFileProperty
-    @get:InputFile abstract val rtDex: RegularFileProperty
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-    @TaskAction fun run() {
-        val d = outputDir.get().asFile
-        d.deleteRecursively(); File(d, "stub").mkdirs()
-        dex.get().asFile.copyTo(File(d, "stub/micloner-stub.dex"), overwrite = true)
-        loaderDex.get().asFile.copyTo(File(d, "stub/micloner-loader.dex"), overwrite = true)
-        rtDex.get().asFile.copyTo(File(d, "stub/micloner-rt.dex"), overwrite = true)
-    }
-}
-val stubAssets = tasks.register<StubAssetTask>("stubAssets") {
-    dex.set(project(":clonestub").layout.buildDirectory.file("stub/micloner-stub.dex"))
-    outputDir.set(layout.buildDirectory.dir("generated/stubAssets"))
-    loaderDex.set(project(":cloneloader").layout.buildDirectory.file("loader/micloner-loader.dex"))
-    rtDex.set(project(":clonestub").layout.buildDirectory.file("stub/micloner-rt.dex"))
-    dependsOn(":clonestub:stubDex", ":clonestub:rtDex", ":cloneloader:loaderDex")
-}
-androidComponents {
-    onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(stubAssets, StubAssetTask::outputDir) }
-}
-
 dependencies {
-    implementation(project(":engine"))
-    implementation(project(":installer"))
-    implementation(project(":sandbox"))
     implementation(project(":data"))
     // Mi Parallel 1.0: parallel-space runtime (NewBlackbox / BlackBox, Apache-2.0)
     implementation(project(":bcore"))
@@ -143,6 +115,4 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.biometric:biometric:1.4.0")
-    // v1.5.0 #58 zstd-compressed backups (zstd-jni, BSD-2-Clause; native codec for each ABI)
-    implementation("com.github.luben:zstd-jni:1.6.0-1@aar")
 }

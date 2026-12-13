@@ -13,8 +13,8 @@ import java.io.File
  * BlackBox, Apache-2.0). Apps added to a space are not installed in Android: their original APK runs inside Mi
  * Parallel's own stub processes (`:p0`…`:p49`), with system services proxied and file paths redirected per space.
  *
- * Everything here is defensive: a failure to start the runtime leaves the rest of Mi Parallel (repackage cloning,
- * backups, …) working, and the Space tab shows why the parallel space is unavailable.
+ * Everything here is defensive: a failure to start the runtime leaves Mi Parallel's UI working, and the Space screen
+ * shows why the parallel space is unavailable.
  */
 object SpaceEngine {
     private const val TAG = "MiParallel/Space"

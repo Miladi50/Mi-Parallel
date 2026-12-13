@@ -1,49 +1,30 @@
-Mi Parallel (based on Mi Cloner 2.2.1 by the same author)
+Mi Parallel · می پارالل
 Copyright (c) 2026 Milad. All rights reserved.
+
+Mi Parallel's UI design system (themes, appearance settings, motion, app lock, Persian/English) comes from Mi Cloner by
+the same author. Since 1.1.0 Mi Parallel contains no part of Mi Cloner's repackaging engine.
 
 Parallel-space runtime (modules bcore/, black-reflection/, black-compiler/), Apache-2.0:
 - NewBlackbox — https://github.com/ALEX5402/NewBlackbox, Apache-2.0, based on BlackBox by niunaijun
   (https://github.com/FBlackBox/BlackBox, Copyright 2022 BlackBox, Apache-2.0). Adapted for Mi Parallel: remote log
-  upload (LogSender) and the main-process logcat dump were disabled; build moved to the Kotlin DSL / AGP 9.
+  upload (LogSender) and the main-process logcat dump disabled; crash-swallowing handlers removed (crashes are recorded
+  in files/space_logs and passed on to Android); host-wide property hooks made per-guest; HiddenApiBypass instead of
+  FreeReflection; install/launch stages written to SpaceLog; build moved to the Kotlin DSL / AGP 9.
   Original copyright notices are kept in the adapted files.
-- Dobby (jmpews) — https://github.com/jmpews/Dobby, Apache-2.0 (prebuilt static library in bcore/src/main/cpp/Dobby).
+- Dobby (jmpews) — https://github.com/jmpews/Dobby, Apache-2.0 (bcore/src/main/cpp/Dobby).
 - xDL (HexHacking) — https://github.com/hexhacking/xDL, MIT (bcore/src/main/cpp/xdl).
-- FreeReflection (tiann) — https://github.com/tiann/FreeReflection, MIT (dependency).
+- AndroidHiddenApiBypass (LSPosed) — https://github.com/LSPosed/AndroidHiddenApiBypass, Apache-2.0 (dependency).
+- FreeReflection (tiann) — https://github.com/tiann/FreeReflection, MIT (dependency, fallback).
 - toml4j (moandjiezana) — https://github.com/mwanji/toml4j, MIT (dependency).
-- JavaPoet (Square) — Apache-2.0, and Google AutoService — Apache-2.0 (annotation processor at build time only).
+- JavaPoet (Square) and Google AutoService — Apache-2.0 (annotation processor, build time only).
+
+App:
+- AndroidX, Jetpack Compose, Material 3 — Apache-2.0.
+- Haze (Chris Banes) — Apache-2.0. Accompanist — Apache-2.0.
+- Material Color Utilities (HCT colour math in app/.../engine/color) — Apache-2.0.
+- Material Symbols (icons) — Apache-2.0.
+- Vazirmatn font (Saber Rastikerdar) — SIL Open Font License 1.1 (app/src/main/assets/licenses/Vazirmatn-OFL.txt).
+
 Studied for docs/research-parallel.md, no code copied: VirtualApp / VirtualXposed (GPL-3.0), Island / Insular
-(Apache-2.0), Shelter (GPL-3.0), Parallel Space, Dual Space, App Cloner.
-
-
-This product includes software developed by third parties under the Apache License, Version 2.0
-(http://www.apache.org/licenses/LICENSE-2.0). Their copyright notices are kept in the adapted files.
-
-- APKEditor and ARSCLib — https://github.com/REAndroid/APKEditor, https://github.com/REAndroid/ARSCLib,
-  Copyright (C) 2022 github.com/REAndroid, Apache-2.0. ARSCLib 1.4.0 is repacked in engine/libs/.
-
-- AndroidHiddenApiBypass — https://github.com/LSPosed/AndroidHiddenApiBypass, Copyright (C) 2021 LSPosed, Apache-2.0.
-  Bundled in the loader runtime (cloneloader/).
-
-- AOSP (Android Open Source Project), Apache-2.0: ExactCalculator logic (calculator disguise), LockPatternView
-  (pattern lock), Launcher3 ClippedFolderIconLayoutRule, FolderGridOrganizer and PreviewBackground (folder icon preview layout,
-  item order and folder background/rim on the Clones tab and Apps → Cloned, adapted in app/.../ui/clones/ClonesGrid.kt).
-  https://android.googlesource.com/platform/packages/apps/Launcher3
-
-- libsu (topjohnwu, Apache-2.0), apksig (AOSP, Apache-2.0), java-diff-utils (Apache-2.0), Material Color Utilities
-  (Apache-2.0), zstd-jni (BSD-2-Clause), Bouncy Castle Argon2/BLAKE2b (MIT-style), Vazirmatn font (OFL-1.1).
-
-v1.7.7 "Remove ads" and "Allow screenshots" (research/18-ads-and-screenshot.md):
-
-- smali / dexlib2 — https://github.com/google/smali (Google's fork of JesusFreke/smali), BSD-3-Clause,
-  Copyright (c) 2012-2016 Ben Gruver, (c) Google LLC. Used as a library (com.android.tools.smali:smali-dexlib2) for the
-  dex-level code patches; the smali assembler is used in engine tests only.
-- Ad network / SDK lists merged (data only) into engine/.../AdRules.kt and clonestub/.../rt/AdHosts.java from:
-  anxkhn/apk-ad-remover (MIT, Copyright (c) 2026 Anas Khan) reference/ad-patterns.json;
-  bidhata/APK-Purifier (MIT, Copyright (c) 2024 Krishnendu Paul) src/data/ad_classes.txt and ad_domains.txt;
-  TechnoIndian/ApkPatcher (MIT, Copyright (c) 2026 Techno India) Ads_Patch.py network and method-name lists;
-  KenDvD/Remove-Android-app-ads- ad_patterns.json (no licence stated; package prefixes and host names only).
-- Techniques studied and reimplemented (no code copied): TechnoIndian/ApkPatcher and rehuux/ApkPatcher (MIT) FLAG_SECURE
-  smali patterns; sillycats/ApkAdRemoverEditor (MIT) direct dex editing with dexlib2; pdev-labs/ads-remover (GPL-3.0)
-  load / show / readiness method classes; LSPosed/DisableFlagSecure (GPL-3.0) Android 14/15 capture-detection APIs;
-  George-Seven/lspatch_disable_flag_secure, LeoAristocrat/bypass-flag-secure-android (Apache-2.0),
-  ramanveerji/Ads-Regex-Official, hamadax2/ads_remover, tas33n/ads-remover-bot, resdx95/adskiller.
+(Apache-2.0), Shelter (GPL-3.0), Parallel Space, Dual Space, Multiple Accounts, 2Accounts, Super Clone, Parallel U,
+App Cloner, Xiaomi Dual Apps / Second Space, Samsung Secure Folder / Dual Messenger, VMOS.

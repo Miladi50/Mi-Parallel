@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MiParallel.StartingBase" parent="Theme.SplashScreen">
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+    <item name="mp_splash_icon" type="drawable">@drawable/splash_icon_animated</item>
+</resources>

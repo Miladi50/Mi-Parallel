@@ -90,7 +90,7 @@ data class InstalledApp(
  *    (bounded), publishing in chunks on a true cold start;
  *  - package add/remove/replace broadcasts trigger a debounced refresh;
  *  - icons are rendered once at display size, kept in a byte-sized memory LRU and a WebP disk cache.
- * Timing is logged under the tag "MiClonerPerf".
+ * Timing is logged under the tag "MiParallelPerf".
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class InstalledApps(private val context: Context, private val scope: CoroutineScope) {
@@ -266,10 +266,6 @@ class InstalledApps(private val context: Context, private val scope: CoroutineSc
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
-                // v1.7.2 #4: a removed clone takes its home-screen shortcuts with it
-                if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
-                    intent.data?.schemeSpecificPart?.let { p -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { CloneShortcuts.forget(context, p) } } }
-                }
                 receiverJob?.cancel()
                 receiverJob = scope.launch { delay(400); refresh(); onPackagesChanged?.invoke() } // debounce bursts (installs of several splits)
             }
@@ -352,7 +348,7 @@ class InstalledApps(private val context: Context, private val scope: CoroutineSc
     }
 
     companion object {
-        const val TAG = "MiClonerPerf"
+        const val TAG = "MiParallelPerf"
         private const val CACHE_VERSION = 1
     }
 }

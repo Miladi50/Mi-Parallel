@@ -69,7 +69,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.milad.micloner.R
-import com.milad.micloner.space.AddResult
 import com.milad.micloner.space.SpaceApp
 import com.milad.micloner.space.SpaceEngine
 import com.milad.micloner.space.SpaceInfo
@@ -84,7 +83,7 @@ import java.io.File
 /** "+": pick phone apps (multi-select) or an APK file and add them to the space. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit) {
+fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onStarted: () -> Unit) {
     val context = LocalContext.current
     val graph = LocalGraph.current
     val c = MaterialTheme.colorScheme
@@ -114,18 +113,10 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         onDismiss()
         scope.launch {
-            val f = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(context.cacheDir, "space-import").apply { mkdirs() }
-                    val out = File(dir, "import_${System.currentTimeMillis()}.apk")
-                    context.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-                    out
-                }.getOrNull()
-            }
+            val f = withContext(Dispatchers.IO) { com.milad.micloner.ui.copyApk(context, uri) }
             if (f == null) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show(); return@launch }
-            val r = store.addApkFile(f, space.id)
-            withContext(Dispatchers.IO) { f.delete() }
-            report(context, listOf(r))
+            withContext(Dispatchers.IO) { store.queue.enqueueApk(f, space.id) }
+            onStarted()
         }
     }
 
@@ -181,8 +172,11 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit) {
                     val labels = installed.orEmpty().associate { it.packageName to it.label }
                     onDismiss()
                     scope.launch {
-                        val results = todo.map { store.addInstalled(it, space.id, labels[it] ?: it) }
-                        report(context, results)
+                        val items = withContext(Dispatchers.IO) {
+                            todo.map { pkg -> Triple(pkg, labels[pkg] ?: pkg, graph.apps.iconBitmap(pkg, 144)) }
+                        }
+                        store.queue.enqueueInstalled(items, space.id)
+                        onStarted()
                     }
                 },
                 enabled = picked.isNotEmpty(),
@@ -198,21 +192,10 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit) {
     }
 }
 
-private fun report(context: android.content.Context, results: List<AddResult>) {
-    val failed = results.filterIsInstance<AddResult.Failed>()
-    val ok = results.size - failed.size
-    val msg = when {
-        failed.isEmpty() -> context.resources.getQuantityString(R.plurals.space_added_n, ok, ok)
-        failed.size == 1 && failed[0].message == "self" -> context.getString(R.string.space_add_self)
-        else -> context.getString(R.string.space_add_failed, failed.joinToString { it.packageName }, failed.first().message)
-    }
-    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-}
-
 /** Long-press on an app in the space. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onCloneAsApp: () -> Unit) {
+fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -221,9 +204,6 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     var rename by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
-    val installedOnPhone = remember(app.packageName) {
-        runCatching { context.packageManager.getApplicationInfo(app.packageName, 0); true }.getOrDefault(false)
-    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -262,7 +242,7 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 scope.launch { store.stop(app) }; Toast.makeText(context, R.string.space_stopped, Toast.LENGTH_SHORT).show(); onDismiss()
             }
             OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear), stringResource(R.string.space_clear_sub)) { confirm = "clear" }
-            if (installedOnPhone) OptionRow(R.drawable.ms_content_copy, stringResource(R.string.space_mode_clone_title), stringResource(R.string.space_clone_sub)) { onCloneAsApp() }
+            OptionRow(R.drawable.ms_description, stringResource(R.string.logs_view), stringResource(R.string.space_logs_sub)) { onViewLog() }
             OptionRow(R.drawable.ms_delete, stringResource(R.string.space_remove), stringResource(R.string.space_remove_sub), danger = true) { confirm = "remove" }
         }
     }
@@ -449,3 +429,90 @@ private fun SwitchLine(icon: Int, title: String, sub: String, checked: Boolean, 
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+
+/** Per-app progress of the add queue: icon, stage, progress; success / failure with "View log"; retry. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AddProgressSheet(store: SpaceStore, onDismiss: () -> Unit, onViewLog: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val jobs by store.queue.jobs.collectAsState()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+            val active = jobs.count { !it.stage.finished }
+            Text(stringResource(if (active > 0) R.string.queue_title_running else R.string.queue_title_done), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                stringResource(R.string.queue_summary, jobs.count { it.stage == com.milad.micloner.space.AddStage.DONE }, jobs.size),
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (jobs.isEmpty()) Text(stringResource(R.string.queue_empty), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(jobs, key = { it.id }) { j -> JobRow(j, onViewLog = { onViewLog(j.packageName) }, onRetry = { store.queue.retry(j) }, onOpen = {
+                    onDismiss(); runCatching { context.startActivity(store.launchIntent(j.packageName, j.userId)) }
+                }) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (jobs.any { it.stage.finished }) TextButton(onClick = { store.queue.clearFinished(); if (store.queue.jobs.value.isEmpty()) onDismiss() }) { Text(stringResource(R.string.queue_clear)) }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onDismiss, shape = CircleShape) { Text(stringResource(if (active > 0) R.string.queue_background else R.string.space_ok)) }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun JobRow(j: com.milad.micloner.space.AddJob, onViewLog: () -> Unit, onRetry: () -> Unit, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val st = j.stage
+    val anim by androidx.compose.animation.core.animateFloatAsState(st.progress, label = "jp")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainerHigh).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val b = j.icon
+            if (b != null) Image(b.asImageBitmap(), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+            else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceContainerHighest))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(j.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stageText(st) + if (st == com.milad.micloner.space.AddStage.DONE && j.finishedAt > j.startedAt && j.startedAt > 0) " · " + "%.1f s".format(java.util.Locale.US, (j.finishedAt - j.startedAt) / 1000f) else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (st) { com.milad.micloner.space.AddStage.FAILED -> c.error; com.milad.micloner.space.AddStage.DONE -> c.primary; else -> c.onSurfaceVariant },
+                )
+            }
+            when (st) {
+                com.milad.micloner.space.AddStage.DONE -> Icon(painterResource(R.drawable.ms_check), null, tint = c.primary)
+                com.milad.micloner.space.AddStage.FAILED -> Icon(painterResource(R.drawable.ms_warning), null, tint = c.error)
+                else -> {}
+            }
+        }
+        if (!st.finished) {
+            Spacer(Modifier.height(10.dp))
+            if (st == com.milad.micloner.space.AddStage.WAITING) androidx.compose.material3.LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth())
+            else androidx.compose.material3.LinearWavyProgressIndicator(progress = { anim }, modifier = Modifier.fillMaxWidth())
+        }
+        if (st == com.milad.micloner.space.AddStage.FAILED) {
+            j.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.launch_retry)) }
+                TextButton(onClick = onViewLog) { Text(stringResource(R.string.logs_view)) }
+            }
+        }
+        if (st == com.milad.micloner.space.AddStage.DONE) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onOpen) { Text(stringResource(R.string.space_open)) } }
+        }
+    }
+}
+
+@Composable
+private fun stageText(s: com.milad.micloner.space.AddStage): String = stringResource(when (s) {
+    com.milad.micloner.space.AddStage.WAITING -> R.string.stage_waiting
+    com.milad.micloner.space.AddStage.PREPARING -> R.string.stage_preparing
+    com.milad.micloner.space.AddStage.VERIFY -> R.string.stage_verify
+    com.milad.micloner.space.AddStage.COPY -> R.string.stage_copy
+    com.milad.micloner.space.AddStage.REGISTER -> R.string.stage_register
+    com.milad.micloner.space.AddStage.DONE -> R.string.stage_done
+    com.milad.micloner.space.AddStage.FAILED -> R.string.stage_failed
+})

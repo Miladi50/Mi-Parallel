@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mi Parallel 1.0: parallel space -->
 <resources>
-    <string name="nav_space">فضا</string>
     <string name="space_default_name">فضای %1$d</string>
     <string name="space_add">افزودن</string>
     <string name="space_add_apps">افزودن برنامه</string>
@@ -12,9 +10,7 @@
     <string name="space_from_apk">از فایل APK</string>
     <string name="space_already_added">از قبل در این فضا هست</string>
     <string name="space_adding">در حال افزودن %1$s…</string>
-    <string name="space_add_failed">افزودن %1$s ممکن نشد: %2$s</string>
     <string name="space_add_failed_generic">خواندن فایل ممکن نشد.</string>
-    <string name="space_add_self">می پارالل نمی‌تواند داخل خودش اجرا شود.</string>
     <string name="space_empty">این فضا خالی است. یک برنامه اضافه کنید تا حساب دومش را اینجا داشته باشید.</string>
     <string name="space_show_hidden">نمایش برنامه‌های پنهان (%1$d)</string>
     <string name="space_hide_hidden">پنهان کردن برنامه‌های پنهان (%1$d)</string>
@@ -68,29 +64,19 @@
     <string name="space_clear">پاک کردن داده‌ها</string>
     <string name="space_clear_sub">فقط همین نسخه را از حساب خارج و بازنشانی می‌کند.</string>
     <string name="space_clear_confirm">همه داده‌های %1$s در این فضا پاک می‌شود.</string>
-    <string name="space_clone_sub">به‌جایش یک نسخه نصب‌شده جداگانه بسازید (برای برنامه‌هایی که لازم دارند).</string>
     <string name="space_remove">حذف از فضا</string>
     <string name="space_remove_sub">این نسخه و داده‌هایش حذف می‌شود. برنامه اصلی می‌ماند.</string>
     <string name="space_remove_confirm">%1$s و داده‌هایش از این فضا حذف شود؟</string>
-    <string name="space_launch_failed">اجرای برنامه در فضا ممکن نشد. «کلون به‌عنوان برنامه جدا» را امتحان کنید.</string>
     <string name="space_unavailable_short">فضای موازی روی این گوشی در دسترس نیست.</string>
     <string name="space_unavailable_title">فضای موازی در دسترس نیست</string>
     <string name="space_unavailable_android">فضای موازی به اندروید ۸ یا جدیدتر نیاز دارد.</string>
     <string name="space_unavailable_abi">فضای موازی به پردازنده ARM نیاز دارد.</string>
-    <string name="space_unavailable_failed">موتور پارالل روی این گوشی اجرا نشد. هنوز می‌توانید برنامه‌ها را به‌صورت برنامه نصب‌شده جدا کلون کنید.</string>
-    <string name="space_mode_clone_title">کلون به‌عنوان برنامه جدا</string>
-    <string name="space_mode_clone_body">یک نسخه با نام بسته جدید که کنار برنامه اصلی نصب می‌شود، با آیکون، نام و پروفایل دستگاه خودش.</string>
-    <string name="space_mode_clone_action">کلون به‌عنوان برنامه جدا</string>
     <string name="space_onb_title">به فضای موازی خوش آمدید</string>
     <string name="space_onb_body">دو حساب از یک برنامه را هم‌زمان استفاده کنید — بدون نصب چیز جدید.</string>
     <string name="space_onb_s1">روی + بزنید و برنامه‌هایی که دوتا می‌خواهید را انتخاب کنید</string>
     <string name="space_onb_s2">برای باز کردن نسخه دوم روی برنامه بزنید؛ برای گزینه‌ها نگه دارید</string>
     <string name="space_onb_s3">برنامه‌ها را قفل یا پنهان کنید، یا روی صفحه اصلی بگذارید</string>
     <string name="space_onb_later">بعداً</string>
-    <string name="wn_mp100_1">صفحهٔ اصلی جدید: فضای موازی. برنامه‌ها را اضافه کنید و حساب دومشان را داخل می پارالل استفاده کنید، بدون نصب.</string>
-    <string name="wn_mp100_2">هر تعداد فضا که بخواهید، هر کدام با نام، رنگ و حساب‌های خودش.</string>
-    <string name="wn_mp100_3">برای میان‌بر، قفل، پنهان‌سازی، موقعیت جعلی، پاک کردن داده و… برنامه را نگه دارید. سرویس‌های گوگل را هم می‌توان به فضا اضافه کرد.</string>
-    <string name="wn_mp100_4">«کلون به‌عنوان برنامهٔ جدا» همهٔ امکانات Mi Cloner را دارد: نام، آیکون، پروفایل دستگاه، قفل، پشتیبان و…</string>
     <plurals name="space_app_count">
         <item quantity="one">%1$d برنامه</item>
         <item quantity="other">%1$d برنامه</item>
@@ -98,9 +84,5 @@
     <plurals name="space_add_n">
         <item quantity="one">افزودن %1$d برنامه</item>
         <item quantity="other">افزودن %1$d برنامه</item>
-    </plurals>
-    <plurals name="space_added_n">
-        <item quantity="one">%1$d برنامه به فضا اضافه شد</item>
-        <item quantity="other">%1$d برنامه به فضا اضافه شد</item>
     </plurals>
 </resources>

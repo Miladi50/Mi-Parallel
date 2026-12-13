@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mi Parallel 1.0: parallel space -->
 <resources>
-    <string name="nav_space">Space</string>
     <string name="space_default_name">Space %1$d</string>
     <string name="space_add">Add</string>
     <string name="space_add_apps">Add apps</string>
@@ -12,9 +10,7 @@
     <string name="space_from_apk">From APK file</string>
     <string name="space_already_added">Already in this space</string>
     <string name="space_adding">Adding %1$s…</string>
-    <string name="space_add_failed">Could not add %1$s: %2$s</string>
     <string name="space_add_failed_generic">Could not read the file.</string>
-    <string name="space_add_self">Mi Parallel can\'t run inside itself.</string>
     <string name="space_empty">This space is empty. Add an app to use a second account of it here.</string>
     <string name="space_show_hidden">Show hidden apps (%1$d)</string>
     <string name="space_hide_hidden">Hide hidden apps (%1$d)</string>
@@ -68,29 +64,19 @@
     <string name="space_clear">Clear data</string>
     <string name="space_clear_sub">Signs out and resets this copy only.</string>
     <string name="space_clear_confirm">All data of %1$s in this space will be deleted.</string>
-    <string name="space_clone_sub">Build a separate installed copy instead (for apps that need it).</string>
     <string name="space_remove">Remove from space</string>
     <string name="space_remove_sub">Deletes this copy and its data. The original app stays.</string>
     <string name="space_remove_confirm">Remove %1$s and its data from this space?</string>
-    <string name="space_launch_failed">The app could not be started in the space. Try \"Clone as separate app\".</string>
     <string name="space_unavailable_short">The parallel space isn\'t available on this phone.</string>
     <string name="space_unavailable_title">Parallel space unavailable</string>
     <string name="space_unavailable_android">The parallel space needs Android 8 or newer.</string>
     <string name="space_unavailable_abi">The parallel space needs an ARM processor.</string>
-    <string name="space_unavailable_failed">The parallel engine could not start on this phone. You can still clone apps as separate installed apps.</string>
-    <string name="space_mode_clone_title">Clone as separate app</string>
-    <string name="space_mode_clone_body">A renamed copy installed next to the original, with its own icon, name and device profile.</string>
-    <string name="space_mode_clone_action">Clone as separate app</string>
     <string name="space_onb_title">Welcome to your parallel space</string>
     <string name="space_onb_body">Use two accounts of the same app at once — without installing anything new.</string>
     <string name="space_onb_s1">Tap + and pick the apps you want twice</string>
     <string name="space_onb_s2">Tap an app here to open its second copy; long-press for options</string>
     <string name="space_onb_s3">Lock, hide or put apps on your home screen</string>
     <string name="space_onb_later">Later</string>
-    <string name="wn_mp100_1">New home: the parallel space. Add apps and use a second account of them inside Mi Parallel, without installing anything.</string>
-    <string name="wn_mp100_2">As many spaces as you like, each with its own name, colour and accounts.</string>
-    <string name="wn_mp100_3">Long-press an app for shortcut, lock, hide, fake location, clear data and more. Google services can be added to a space.</string>
-    <string name="wn_mp100_4">Clone as separate app keeps every Mi Cloner feature: name, icon, device profile, locks, backups and more.</string>
     <plurals name="space_app_count">
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
@@ -98,9 +84,5 @@
     <plurals name="space_add_n">
         <item quantity="one">Add %1$d app</item>
         <item quantity="other">Add %1$d apps</item>
-    </plurals>
-    <plurals name="space_added_n">
-        <item quantity="one">%1$d app added to the space</item>
-        <item quantity="other">%1$d apps added to the space</item>
     </plurals>
 </resources>

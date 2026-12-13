@@ -34,20 +34,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milad.micloner.core.AppGraph
 import com.milad.micloner.data.AppSettings
 import com.milad.micloner.ui.LocalGraph
-import com.milad.micloner.ui.MiClonerRoot
+import com.milad.micloner.ui.MiParallelRoot
 import com.milad.micloner.ui.theme.Brand
 import com.milad.micloner.ui.theme.LocalMiExtras
-import com.milad.micloner.ui.theme.MiClonerTheme
+import com.milad.micloner.ui.theme.MiParallelTheme
 
-class MiClonerApp : Application(), androidx.work.Configuration.Provider {
-    // v1.3.1: on-demand WorkManager init (the default initializer ran on the main thread before the first frame).
+class MiParallelApp : Application(), androidx.work.Configuration.Provider {
     override val workManagerConfiguration: androidx.work.Configuration
         get() = androidx.work.Configuration.Builder().setMinimumLoggingLevel(android.util.Log.WARN).build()
 
     lateinit var graph: AppGraph
         private set
 
-    /** Mi Parallel 1.0: the parallel space (null outside the main process or when the runtime is unavailable). */
+    /** The parallel space (null outside the main process). */
     var space: com.milad.micloner.space.SpaceStore? = null
         private set
 
@@ -60,11 +59,12 @@ class MiClonerApp : Application(), androidx.work.Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         runCatching { com.milad.micloner.space.SpaceEngine.create() }
-        // The runtime's own processes (space server and the apps running in a space) need nothing of Mi Parallel's UI.
+        val proc = com.milad.micloner.space.SpaceEngine.processName(this)
+        // The space server (":black") lives as long as apps in the space run: it turns their crash reports into
+        // "<app> stopped · View log" notifications. The app processes (":pN") need nothing of Mi Parallel's UI.
+        if (proc.endsWith(":black")) { runCatching { com.milad.micloner.core.CrashWatcher.start(this) }; return }
         if (com.milad.micloner.space.SpaceEngine.isEngineProcess(this)) return
-        // v1.3: the dex rewrite helper process needs nothing else.
-        if (android.os.Build.VERSION.SDK_INT >= 28 && android.app.Application.getProcessName()?.endsWith(":dexrw") == true) return
-        // Diagnostics: keep Mi Parallel's own crashes (with stack trace) for Settings → Diagnostics.
+        // Mi Parallel's own crashes (with stack trace) go into the same log (Settings → Logs).
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, e ->
             runCatching { com.milad.micloner.core.DiagnosticsLog.event(this, "crash", "uncaught in ${th.name}", e) }
@@ -72,38 +72,10 @@ class MiClonerApp : Application(), androidx.work.Configuration.Provider {
         }
         graph = AppGraph(this)
         space = com.milad.micloner.space.SpaceStore(this, graph.scope).also { it.refreshAsync() }
-        // v1.5.0 #89: re-open the root channel the user switched on (su prompt only the first time)
-        if (graph.v150.root.value) com.milad.micloner.installer.Privileged.setRootEnabled(true)
-        // UI language: "Phone default" (empty app-locale list) unless the user picked one in Settings.
-        // v1.0.0 forced "fa" on first run; that silently overrode the phone language, so undo it once.
-        val prefs = getSharedPreferences("boot", MODE_PRIVATE)
-        if (!prefs.getBoolean("locale_v101", false)) {
-            if (prefs.getBoolean("locale_init", false)) {
-                AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
-            }
-            prefs.edit().putBoolean("locale_v101", true).apply()
-        }
-        // v1.3.1 cold start (Milad's report: "Skipped 51 frames"): nothing below needs to finish before the first
-        // frame, so binder-heavy setup runs on a background thread and Shizuku waits for the main thread to go idle.
         graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { com.milad.micloner.core.Notifications.createChannels(this@MiClonerApp) }
-            runCatching {
-                val st = graph.settings.settings.first()
-                com.milad.micloner.core.UpdateMonitor.schedule(this@MiClonerApp, st.autoUpdate, st.autoUpdateUnmetered, st.autoUpdateCharging)
-            }
-            runCatching { com.milad.micloner.core.LauncherIcons.apply(this@MiClonerApp, graph, graph.v150.launcherIcon.value) }
-            // v1.7.2: remove what the Virtual engine left behind, sweep shortcuts of clones that are gone
-            runCatching { com.milad.micloner.core.LegacyCleanup.run(this@MiClonerApp, graph) }
+            runCatching { com.milad.micloner.core.Notifications.createChannels(this@MiParallelApp) }
+            runCatching { com.milad.micloner.core.CrashWatcher.start(this@MiParallelApp) }
         }
-        android.os.Looper.getMainLooper().queue.addIdleHandler {
-            runCatching { com.milad.micloner.installer.ShizukuBridge.init(this) }
-            false
-        }
-        graph.scope.launch { delay(1500); runCatching { graph.updates.refresh(notify = true) } }
-        // v1.3: device profiles live inside the installed clones; take them back into the records if needed.
-        graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) { delay(2500); runCatching { com.milad.micloner.core.identity.IdentityRegistry.sync(graph) } }
-        // v1.3.2 (research/10): find every clone we made (marker / legacy), match keys, keep vault + state backup current.
-        graph.recovery.onAppStart()
     }
 }
 
@@ -111,7 +83,7 @@ class MainActivity : AppCompatActivity() {
     /** An APK opened from a file manager ("Open with Mi Parallel"). */
     private var incomingApk by mutableStateOf<Uri?>(null)
     /** Deep link from a notification ("updates" / "progress"). */
-    private var openRequest by mutableStateOf<String?>(null)
+    private var openRequest by mutableStateOf<com.milad.micloner.ui.OpenRequest?>(null)
     /** 1.2.2: flips when the splash starts its exit; the home content then slides up + fades in. */
     private var revealed by mutableStateOf(false)
     /** Set as soon as the system hands us the splash for its exit (none is shown e.g. on an in-app relaunch). */
@@ -121,10 +93,10 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() { com.milad.micloner.core.AppVisibility.resumed--; super.onPause() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Android 12 splash (back-ported to 26+). Animated "clone" icon on 31+ (1.3.0: AVD 420 ms, interruptible), static below.
+        // Android 12 splash (back-ported to 26+): animated icon on 31+, static below.
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        val graph = (application as MiClonerApp).graph
+        val graph = (application as MiParallelApp).graph
         // "Remove animations" (animator duration scale 0) → no exit animation, content shown as-is.
         val motion = ValueAnimator.areAnimatorsEnabled()
         if (savedInstanceState != null || !motion) revealed = true
@@ -137,7 +109,7 @@ class MainActivity : AppCompatActivity() {
             com.milad.micloner.ui.SplashExit.run(provider, motion) { revealed = true }
         }
         incomingApk = incomingUri(intent)
-        if (savedInstanceState == null) openRequest = intent?.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_OPEN)
+        if (savedInstanceState == null) openRequest = openRequestOf(intent)
         setContent {
             val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
             // v1.5.0 #69 theme presets / My themes, #70 in-app text size
@@ -156,7 +128,7 @@ class MainActivity : AppCompatActivity() {
             val motion by graph.v150.motion.collectAsStateWithLifecycle()
             val font by graph.v150.font.collectAsStateWithLifecycle()
             val appearance = androidx.compose.runtime.remember(contrast, motion, font) { com.milad.micloner.ui.theme.MiAppearance(contrast, motion, font) }
-            MiClonerTheme(settings, themeId, myThemes, textScale, layout, appearance) {
+            MiParallelTheme(settings, themeId, myThemes, textScale, layout, appearance) {
                 val dark = LocalMiExtras.current.isDark
                 LaunchedEffect(dark) {
                     enableEdgeToEdge(
@@ -183,7 +155,7 @@ class MainActivity : AppCompatActivity() {
                             translationY = (1f - reveal) * 24.dp.toPx()
                         }
                     ) {
-                        MiClonerRoot(
+                        MiParallelRoot(
                             settings = settings,
                             incomingApk = incomingApk,
                             onIncomingConsumed = { incomingApk = null },
@@ -207,6 +179,16 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         incomingUri(intent)?.let { incomingApk = it }
-        intent.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_OPEN)?.let { openRequest = it }
+        openRequestOf(intent)?.let { openRequest = it }
+    }
+
+    /** Deep link: OpenRequest(screen, pkg, crash file) from a notification, the launch splash or a shortcut. */
+    private fun openRequestOf(i: Intent?): com.milad.micloner.ui.OpenRequest? {
+        val open = i?.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_OPEN) ?: return null
+        return com.milad.micloner.ui.OpenRequest(
+            open,
+            i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_PKG),
+            i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_FILE),
+        )
     }
 }
