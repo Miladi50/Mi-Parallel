@@ -71,6 +71,7 @@ object CloneShortcuts {
         val app = context.applicationContext
         val dead = all(app).filter { s ->
             if (!s.isEnabled) return@filter false
+            if (s.id.startsWith("space_")) return@filter false // Mi Parallel: parallel-space shortcuts are managed by ParallelSpace
             if (s.id.startsWith("virtual_") || s.id.startsWith("sandbox_")) return@filter true
             val (p, g) = target(s)
             val pkg = g ?: p ?: when {
@@ -93,20 +94,8 @@ object LegacyCleanup {
     fun run(context: Context, graph: AppGraph) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences("boot", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY, false)) {
-            var freed = 0L
-            val dirs = listOfNotNull(
-                File(app.dataDir, "blackbox"), app.getExternalFilesDir("blackbox"),
-                File(app.filesDir, "virtual"), File(app.cacheDir, "virtual"), File(app.cacheDir, "export/sandbox"),
-                File(app.filesDir, "health"), // 1.7.1 health-check logs (feature removed in 1.7.2)
-            )
-            for (d in dirs) if (d.exists()) { freed += d.walkBottomUp().filter { it.isFile }.sumOf { it.length() }; d.deleteRecursively() }
-            // the engine's own shared prefs / databases (named after it)
-            File(app.dataDir, "shared_prefs").listFiles()?.filter { it.name.contains("blackbox", true) || it.name.startsWith("virtual") }?.forEach { freed += it.length(); it.delete() }
-            File(app.dataDir, "databases").listFiles()?.filter { it.name.contains("blackbox", true) }?.forEach { freed += it.length(); it.delete() }
-            prefs.edit().putBoolean(KEY, true).apply()
-            DiagnosticsLog.event(app, "cleanup", "1.7.2 legacy cleanup: ${freed / 1024} KB of virtual-engine data removed")
-        }
+        // Mi Parallel: no legacy virtual-engine data to remove — the parallel space lives in dataDir/blackbox now.
+        if (!prefs.getBoolean(KEY, false)) prefs.edit().putBoolean(KEY, true).apply()
         // every start: retire shortcuts of clones that are gone (cheap, a few shortcuts at most)
         // a frozen / hidden clone still counts as present: only a package that is really gone loses its shortcuts
         CloneShortcuts.sweep(app) { pkg -> present(app, pkg) }

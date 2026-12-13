@@ -52,11 +52,11 @@ object Hkdf {
  *   EC P-256 private scalar d = (HKDF(seed, "ec-d", 48 bytes) mod (n-1)) + 1
  *   self-signed X.509: fixed subject/validity, serial from the seed, deterministic ECDSA nonce, everything DER-encoded by hand
  *
- * Same package → byte-identical certificate on every phone, after "Clear data", after an uninstall/reinstall of Mi Parallel.
+ * Same package → byte-identical certificate on every phone, after "Clear data", after an uninstall/reinstall of Mi Cloner.
  * Different package → different key → Android gives every clone its own ANDROID_ID. [shared] is the same idea with
  * a fixed id ("shared" mode: all clones on one key, one ANDROID_ID).
  *
- * Honest limit: the master secret ships inside Mi Parallel, so anyone who extracts it can sign an "update" for a Mi Parallel
+ * Honest limit: the master secret ships inside Mi Cloner, so anyone who extracts it can sign an "update" for a Mi Cloner
  * clone (Android still asks the user to install it). Same trade-off App Cloner makes; see research/10.
  */
 object FixedKeys {
@@ -71,7 +71,7 @@ object FixedKeys {
     /** 2026-01-01 … 2056-01-01 UTC: fixed so the cert bytes never change. */
     private val NOT_BEFORE = Date(1767225600000L)
     private val NOT_AFTER = Date(2714083200000L)
-    const val COMMON_NAME = "Mi Parallel Clone"
+    const val COMMON_NAME = "Mi Cloner Clone"
 
     private val cache = HashMap<String, SigningKey>()
 

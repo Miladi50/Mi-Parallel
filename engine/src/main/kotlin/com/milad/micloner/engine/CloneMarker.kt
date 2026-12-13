@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
- * v1.3.2 (research/10): every clone describes itself, so Mi Parallel can always find and fully manage the clones it
+ * v1.3.2 (research/10): every clone describes itself, so Mi Cloner can always find and fully manage the clones it
  * made — after "Clear data", an uninstall/reinstall, a restore to a new install or a lost database.
  *
  *  - manifest `<meta-data android:name="com.miladi.miparallel.CLONE" android:value="<cloneId>">` (+ `…CLONE_VER`):
@@ -83,7 +83,7 @@ data class CloneManifest(
     val updatedAt: Long,
     /** SHA-256 of the signing certificate (hex, lower case). */
     val keySha256: String?,
-    /** Own-key id (null = Mi Parallel's shared key) and how the key can be re-created: "derived-v1" or "random". */
+    /** Own-key id (null = Mi Cloner's shared key) and how the key can be re-created: "derived-v1" or "random". */
     val keyId: String?,
     val keyKind: String?,
     val record: String,
@@ -122,9 +122,9 @@ data class CloneManifest(
 }
 
 /**
- * Clones made by Mi Parallel 1.0–1.3.1 have no marker. Evidence we can still read from the installed package:
- *  - every Mi Parallel key (shared or per-clone, all versions) is self-signed with `O=Mi Parallel` and a CN that starts
- *    with "Mi Parallel Clone" (SigningKeyStore.generate) — the strongest signal, present since 1.0.0;
+ * Clones made by Mi Cloner 1.0–1.3.1 have no marker. Evidence we can still read from the installed package:
+ *  - every Mi Cloner key (shared or per-clone, all versions) is self-signed with `O=Mi Cloner` and a CN that starts
+ *    with "Mi Cloner Clone" (SigningKeyStore.generate) — the strongest signal, present since 1.0.0;
  *  - 1.2.0+: our appComponentFactory, `micloner.*` meta-data, the `<pkg>.micloner.data` provider, stub.properties;
  *  - 1.3.0+: identity.json; a certificate fingerprint we hold in the key vault.
  * Package-name patterns (`.cloneN`, same-length names) are only used to guess the original app.
@@ -149,12 +149,12 @@ object LegacyClones {
 
     data class Verdict(val strength: Strength, val reasons: List<String>)
 
-    private val MI_CLONER_O = Regex("""(^|,\s*)O=Mi Parallel(\s*,|$)""")
+    private val MI_CLONER_O = Regex("""(^|,\s*)O=Mi Cloner(\s*,|$)""")
 
     fun isMiClonerCert(subject: String?, issuer: String?): Boolean {
         if (subject == null) return false
         val selfSigned = issuer == null || issuer == subject
-        return selfSigned && MI_CLONER_O.containsMatchIn(subject) && subject.contains("CN=Mi Parallel Clone")
+        return selfSigned && MI_CLONER_O.containsMatchIn(subject) && subject.contains("CN=Mi Cloner Clone")
     }
 
     fun classify(s: Signals, knownFingerprints: Set<String> = emptySet(), hostPackage: String = "com.miladi.miparallel"): Verdict {

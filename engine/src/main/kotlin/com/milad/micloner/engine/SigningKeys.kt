@@ -35,7 +35,7 @@ class SigningKeyStore(private val file: File, private val password: CharArray) {
 
     fun exists() = file.isFile
 
-    fun loadOrCreate(commonName: String = "Mi Parallel Clone"): SigningKey {
+    fun loadOrCreate(commonName: String = "Mi Cloner Clone"): SigningKey {
         if (file.isFile) return load()
         val key = generate(commonName)
         save(key, file.outputStream(), password)
@@ -153,7 +153,7 @@ internal object Der {
 
     fun name(cn: String) = seq(
         set(seq(oid("2.5.4.3"), utf8(cn))),
-        set(seq(oid("2.5.4.10"), utf8("Mi Parallel"))),
+        set(seq(oid("2.5.4.10"), utf8("Mi Cloner"))),
     )
 
     fun time(d: Date): ByteArray {
@@ -174,7 +174,7 @@ object ApkSigning {
         ApkSigner.Builder(listOf(cfg))
             .setInputApk(input)
             .setOutputApk(output)
-            // EC (v1.3.2 fixed keys): JAR signatures with ECDSA need API 18+; Mi Parallel itself needs 26+.
+            // EC (v1.3.2 fixed keys): JAR signatures with ECDSA need API 18+; Mi Cloner itself needs 26+.
             .setMinSdkVersion(if (key.privateKey.algorithm == "EC") minSdk.coerceAtLeast(18) else minSdk.coerceAtLeast(1))
             .setV1SigningEnabled(minSdk < 24)
             .setV2SigningEnabled(true)
@@ -183,7 +183,7 @@ object ApkSigning {
             .setOtherSignersSignaturesPreserved(false)
             .setAlignmentPreserved(false)
             .setLibraryPageAlignmentBytes(16384)
-            .setCreatedBy("Mi Parallel")
+            .setCreatedBy("Mi Cloner")
             .build()
             .sign()
     }

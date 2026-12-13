@@ -208,6 +208,7 @@ class CloneIndependenceTest {
         "\"com.milad.micloner.loader.Redirect\"",
         "\"com.milad.micloner.stub.\"",
         "p.getProperty(\"hostPackage\", \"com.milad.micloner\")",
+        "p.getProperty(\"hostPackage\", \"com.miladi.miparallel\")",
     )
 
     @Test
