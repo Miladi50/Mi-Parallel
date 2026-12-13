@@ -142,17 +142,79 @@ log "RESULT guest runs with bypass on: $([ "$BYPASS_RUNS" = 1 ] && echo PASS || 
 log "RESULT detection reads filtered with bypass on: $([ "$BYPASS_OK" = 1 ] && echo PASS || echo FAIL)"
 log "bypass off again: $(call bypass --arg "$GUEST" --extra on:b:false)"
 
+# ---- 1.4: Add-to-space must never silently do nothing. Two checks, both gating.
+# (a) the REAL button path: drive the app's own UI with uiautomator — tap Add, pick an app, tap the
+#     confirm button — and require the app to end up in the space. This is the path that used to drop
+#     the add when the sheet's coroutine scope was cancelled on dismiss.
+# (b) the queue itself under rapid repeated taps: every tap is either queued or deduped against a job
+#     already in flight, no job is left hanging, and the package ends up installed. ----
+UI_PKG=org.fossify.notes
+UI_LABEL=Notes
+ADDUI_OK=skip
+uidump() { adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1 && adb pull /sdcard/u.xml "$1" > /dev/null 2>&1; }
+uitap() {  # uitap <dumpfile> <text>
+  COORD=$(python3 .github/scripts/uitap.py "$1" "$2" 2>>"$SUMMARY") || return 1
+  adb shell input tap $COORD
+}
+if adb shell pm path "$UI_PKG" > /dev/null 2>&1; then
+  log "== add through the real UI ($UI_PKG)"
+  log "remove from space first: $(call uninstall --arg "$UI_PKG")"
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" > /dev/null 2>&1; sleep 4
+  uidump "$OUT/ui-add-0.xml"
+  if uitap "$OUT/ui-add-0.xml" "Add"; then
+    sleep 3; uidump "$OUT/ui-add-1.xml"
+    if uitap "$OUT/ui-add-1.xml" "Search"; then
+      adb shell input text "$UI_LABEL"; sleep 2
+    fi
+    uidump "$OUT/ui-add-2.xml"
+    if uitap "$OUT/ui-add-2.xml" "$UI_LABEL"; then
+      sleep 1; uidump "$OUT/ui-add-3.xml"
+      uitap "$OUT/ui-add-3.xml" "Add 1 app" || uitap "$OUT/ui-add-3.xml" "Add apps" || true
+      for t in $(seq 1 20); do
+        case "$(call list)" in *"$UI_PKG"*) break;; esac
+        sleep 1
+      done
+      sleep 2
+      adb exec-out screencap -p > "$OUT/91-add-ui.png" || true
+      log "queue after UI add: $(call jobs)"
+      case "$(call list)" in
+        *"$UI_PKG"*) ADDUI_OK=1; log "RESULT add through the real UI: PASS";;
+        *) ADDUI_OK=0; log "RESULT add through the real UI: FAIL (tapped Add, app not in the space)";;
+      esac
+    else
+      ADDUI_OK=0; log "RESULT add through the real UI: FAIL (app row '$UI_LABEL' not found in the sheet)"
+    fi
+  else
+    ADDUI_OK=0; log "RESULT add through the real UI: FAIL (no Add button on the space screen)"
+  fi
+  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+fi
+
+log "== rapid repeated Add taps through the add queue"
+ADDQ_OK=1
+call uninstall --arg "$UI_PKG" > /dev/null 2>&1
+for n in 1 2 3 4 5; do log "addq $UI_PKG #$n: $(call addq --arg "$UI_PKG")"; done
+log "addq $GUEST: $(call addq --arg "$GUEST")"
+for t in $(seq 1 30); do
+  J="$(call jobs)"
+  case "$J" in *WAITING*|*PREPARING*|*VERIFY*|*COPY*|*REGISTER*) sleep 1;; *) break;; esac
+done
+log "queue: $(call jobs)"
+case "$(call jobs)" in *FAILED*) ADDQ_OK=0;; esac
+case "$(call list)" in *"$UI_PKG"*) ;; *) ADDQ_OK=0;; esac
+log "RESULT repeated Add taps all resolve and install: $([ "$ADDQ_OK" = 1 ] && echo PASS || echo FAIL)"
+
 # ---- 1.4 DIAGNOSTIC (non-gating): 724 / ir.sep.sesoot, DexProtector-packed. Add it to the space on x86_64
-# and capture the EXACT native cause of the JNI_OnLoad failure (or prove it launches). Never fails the build. ----
+# and capture the EXACT native cause of the JNI_OnLoad failure (or prove it launches). Run twice: with the
+# bypass off (the default) and with it on (filtered /proc + the guest's own data-dir path), so the report
+# says whether the protector's status code moves. Never fails the build. ----
 DP=ir.sep.sesoot
-if adb shell pm path "$DP" >/dev/null 2>&1; then
-  log "== [diag] 724 ($DP) DexProtector"
+dp_try() {  # dp_try <tag>
   adb logcat -c || true
-  log "[diag] add $DP: $(call add --arg "$DP")"
-  log "[diag] install state $DP: $(call state --arg "$DP" --extra channel:s:install)"
   adb shell input keyevent KEYCODE_HOME; sleep 1
   adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 2
-  log "[diag] launch $DP: $(call launch --arg "$DP")"
+  log "[diag/$1] launch $DP: $(call launch --arg "$DP")"
   for t in $(seq 1 30); do
     st=$(call state --arg "$DP")
     case "$st" in *activity_resumed*|*crashed*|*failed*) break;; esac
@@ -160,15 +222,41 @@ if adb shell pm path "$DP" >/dev/null 2>&1; then
   done
   sleep 3
   DPSTATE="$(call state --arg "$DP")"
-  log "[diag] launch state $DP: $DPSTATE"
-  adb exec-out screencap -p > "$OUT/95-$DP.png" || true
-  adb logcat -d > "$OUT/logcat-$DP.txt" 2>&1 || true
-  grep -iE "dexprotector|JNI_OnLoad|app_create_failed|bind_failed|$DP|UnsatisfiedLink|SIGABRT|libc :|abort|FORTIFY|tamper|integrity|emulator|frida|ptrace" "$OUT/logcat-$DP.txt" | grep -ivE "OpenGLRenderer|Choreographer" > "$OUT/diag-$DP.txt" || true
-  call events --extra lines:i:250 > "$OUT/events-$DP.txt" || true
+  log "[diag/$1] launch state $DP: $DPSTATE"
+  adb exec-out screencap -p > "$OUT/95-$DP-$1.png" || true
+  adb logcat -d > "$OUT/logcat-$DP-$1.txt" 2>&1 || true
+  grep -iE "dexprotector|JNI_OnLoad|app_create_failed|apk_probe|datadir_alias|bind_failed|$DP|UnsatisfiedLink|SIGABRT|libc :|abort|FORTIFY|tamper|integrity|frida|ptrace" "$OUT/logcat-$DP-$1.txt" | grep -ivE "OpenGLRenderer|Choreographer" > "$OUT/diag-$DP-$1.txt" || true
   case "$DPSTATE" in
-    *activity_resumed*) log "[diag] RESULT 724 launched: PASS";;
-    *) log "[diag] RESULT 724 launched: FAIL ($DPSTATE) — see diag-$DP.txt / logcat-$DP.txt";;
+    *activity_resumed*) log "[diag/$1] RESULT 724 launched: PASS";;
+    *) log "[diag/$1] RESULT 724 launched: FAIL ($DPSTATE)";;
   esac
+}
+if adb shell pm path "$DP" >/dev/null 2>&1; then
+  log "== [diag] 724 ($DP) DexProtector"
+  # CONTROL FIRST: does 724 run on this emulator at all, outside the parallel space? DexProtector also
+  # refuses to initialise on emulators, so without this control a failure inside the space proves nothing.
+  adb logcat -c || true
+  adb shell am force-stop "$DP" >/dev/null 2>&1
+  adb shell monkey -p "$DP" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 12
+  adb logcat -d > "$OUT/logcat-$DP-native.txt" 2>&1 || true
+  grep -iE "dexprotector|JNI_OnLoad|UnsatisfiedLink|$DP|FATAL|MessageGuard" "$OUT/logcat-$DP-native.txt" | grep -ivE "OpenGLRenderer|Choreographer" > "$OUT/diag-$DP-native.txt" || true
+  NATIVE_PID="$(adb shell pidof "$DP" | tr -d '\r')"
+  NATIVE_TOP="$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')"
+  log "[diag/native] 724 outside the space: pid='${NATIVE_PID:-none}' top='$NATIVE_TOP'"
+  case "$NATIVE_TOP" in
+    *"$DP"*) log "[diag/native] RESULT 724 runs natively on this emulator: PASS (so a failure inside the space is ours)";;
+    *) log "[diag/native] RESULT 724 runs natively on this emulator: FAIL (DexProtector refuses on the emulator itself — an in-space failure here proves nothing)";;
+  esac
+  adb shell am force-stop "$DP" >/dev/null 2>&1
+  log "[diag] add $DP: $(call add --arg "$DP")"
+  log "[diag] install state $DP: $(call state --arg "$DP" --extra channel:s:install)"
+  dp_try off
+  log "[diag] bypass on: $(call bypass --arg "$DP" --extra on:b:true)"
+  dp_try bypass
+  log "[diag] bypass off again: $(call bypass --arg "$DP" --extra on:b:false)"
+  call events --extra lines:i:300 > "$OUT/events-$DP.txt" || true
+  grep -h "apk_probe" "$OUT"/diag-$DP-*.txt "$OUT/events-$DP.txt" 2>/dev/null | tail -4 | tee -a "$SUMMARY"
 else
   log "== [diag] 724 ($DP) not on device — DexProtector diagnostic skipped"
 fi
@@ -181,7 +269,9 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
-# call succeeds (SDK 33+), AND the guest still runs with the bypass on.
-[ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$LOCALE_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ]
+# call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
+# button and under rapid repeated taps.
+[ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$LOCALE_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ] \
+  && [ "$ADDQ_OK" = 1 ] && { [ "$ADDUI_OK" = 1 ] || [ "$ADDUI_OK" = skip ]; }

@@ -488,8 +488,16 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
-        if (AntiDetectConfig.isEnabled(packageName)) AntiDetectConfig.markActiveInProcess(true);
+        if (AntiDetectConfig.isEnabled(packageName)) {
+            AntiDetectConfig.markActiveInProcess(true);
+            // 1.4: with the bypass on the guest also sees its own /data/user/0/<pkg> instead of a path that
+            // spells out the host package. Only ever a string swap on top of the redirect table above, and only
+            // in the guest process — see GuestPathAlias for why it is not done anywhere else.
+            top.niunaijun.blackbox.core.env.GuestPathAlias.apply(packageContext, applicationInfo, loadedApk);
+        }
         ensureSplitsOnClassPath(packageContext, applicationInfo);
+        // 1.4: one diagnostic line with the four things a packer's APK/asset integrity check reads. Reads only.
+        top.niunaijun.blackbox.core.env.ApkConsistencyProbe.run(packageContext, applicationInfo, loadedApk, packageName, getUserId());
 
         AppBindData bindData = new AppBindData();
         bindData.appInfo = applicationInfo;

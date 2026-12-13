@@ -48,6 +48,24 @@ class SpaceTestProvider : ContentProvider() {
                     out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
                     (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
                 }
+                "addq" -> {
+                    // adb hook for the CI test: add through the REAL add pipeline the Add button uses
+                    // (SpaceStore.queue), not the engine call underneath it, so a tap that queues nothing
+                    // or a worker that dies on one bad job shows up as a failing build.
+                    val pkg = arg ?: error("package missing")
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val label = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                    val before = store.queue.jobs.value.size
+                    store.queue.enqueueInstalled(listOf(Triple(pkg, label, null)), user)
+                    val after = store.queue.jobs.value.size
+                    out.putString("result", if (after > before) "queued $pkg" else "deduped $pkg (already in flight)")
+                }
+                "jobs" -> {
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space
+                    out.putString("result", store?.queue?.jobs?.value?.joinToString(";") {
+                        "${it.packageName}=${it.stage}${it.error?.let { e -> "(${e.take(60)})" } ?: ""}"
+                    }.orEmpty().ifEmpty { "none" })
+                }
                 "addApk" -> {
                     val f = File(File(ctx.cacheDir, "spacetest"), arg ?: error("file missing"))
                     val r = BlackBoxCore.get().installPackageAsUser(f, user)
