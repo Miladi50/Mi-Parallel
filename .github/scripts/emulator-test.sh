@@ -170,11 +170,17 @@ if adb shell pm path "$UI_PKG" > /dev/null 2>&1; then
     sleep 3; uidump "$OUT/ui-add-1.xml"
     if uitap "$OUT/ui-add-1.xml" "Search"; then
       adb shell input text "$UI_LABEL"; sleep 2
+      # close the keyboard, or the first tap on the list just dismisses the IME instead of picking the app
+      adb shell input keyevent KEYCODE_ESCAPE; sleep 1
     fi
     uidump "$OUT/ui-add-2.xml"
     if uitap "$OUT/ui-add-2.xml" "$UI_LABEL"; then
       sleep 1; uidump "$OUT/ui-add-3.xml"
-      uitap "$OUT/ui-add-3.xml" "Add 1 app" || uitap "$OUT/ui-add-3.xml" "Add apps" || true
+      # the confirm button counts what is selected, so "Add 1 app" is the proof that the tap registered
+      if ! uitap "$OUT/ui-add-3.xml" "Add 1 app"; then
+        log "the app row did not select (confirm button still reads 'Add apps')"
+        uitap "$OUT/ui-add-3.xml" "Add apps" || true
+      fi
       for t in $(seq 1 20); do
         case "$(call list)" in *"$UI_PKG"*) break;; esac
         sleep 1
