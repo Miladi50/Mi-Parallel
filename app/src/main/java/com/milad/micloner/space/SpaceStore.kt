@@ -1,0 +1,312 @@
+package com.milad.micloner.space
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.entity.location.BLocation
+import top.niunaijun.blackbox.fake.frameworks.BLocationManager
+import java.io.File
+
+/** One parallel space (a virtual user of the runtime). */
+data class SpaceInfo(val id: Int, val name: String, val color: Int)
+
+/** An app added to a space. */
+data class SpaceApp(
+    val packageName: String,
+    val userId: Int,
+    val label: String,
+    val customLabel: String?,
+    val icon: Bitmap?,
+    val versionName: String?,
+    val locked: Boolean,
+    val hidden: Boolean,
+    val fakeLocation: Pair<Double, Double>?,
+) {
+    val title: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
+    val key: String get() = "$userId/$packageName"
+}
+
+sealed interface AddResult {
+    data class Ok(val packageName: String) : AddResult
+    data class Failed(val packageName: String, val message: String) : AddResult
+}
+
+/**
+ * Mi Parallel's parallel-space state: spaces (virtual users) with their names and colours, the apps inside each space
+ * and per-app settings (custom name, lock, hide from the grid, fake location). Runtime calls go to [BlackBoxCore];
+ * Mi Parallel's own metadata lives in shared preferences ("space_meta").
+ */
+class SpaceStore(private val context: Context, private val scope: CoroutineScope) {
+    private val prefs = context.getSharedPreferences("space_meta", Context.MODE_PRIVATE)
+    private val lock = Mutex()
+
+    private val _spaces = MutableStateFlow<List<SpaceInfo>>(emptyList())
+    val spaces: StateFlow<List<SpaceInfo>> = _spaces.asStateFlow()
+
+    /** userId → apps (null until loaded). */
+    private val _apps = MutableStateFlow<Map<Int, List<SpaceApp>>?>(null)
+    val apps: StateFlow<Map<Int, List<SpaceApp>>?> = _apps.asStateFlow()
+
+    private val _busy = MutableStateFlow<String?>(null)
+    /** Label of the app being added right now (for progress). */
+    val busy: StateFlow<String?> = _busy.asStateFlow()
+
+    val available: Boolean get() = SpaceEngine.ready
+    val unavailableReason: String?
+        get() = SpaceEngine.unsupportedReason() ?: when {
+            SpaceEngine.failure != null -> "failed"
+            !SpaceEngine.ready -> "not_started"
+            else -> null
+        }
+
+    // ---- metadata ---------------------------------------------------------------------------------------------
+
+    private fun meta(): JSONObject = runCatching { JSONObject(prefs.getString("meta", "{}")!!) }.getOrDefault(JSONObject())
+    private fun saveMeta(o: JSONObject) { prefs.edit().putString("meta", o.toString()).apply() }
+    private fun spaceMeta(id: Int): JSONObject = meta().optJSONObject("s$id") ?: JSONObject()
+    private fun appMeta(userId: Int, pkg: String): JSONObject = meta().optJSONObject("a$userId/$pkg") ?: JSONObject()
+    private fun editApp(userId: Int, pkg: String, f: (JSONObject) -> Unit) {
+        val m = meta(); val a = m.optJSONObject("a$userId/$pkg") ?: JSONObject(); f(a); m.put("a$userId/$pkg", a); saveMeta(m)
+    }
+    private fun editSpace(id: Int, f: (JSONObject) -> Unit) {
+        val m = meta(); val s = m.optJSONObject("s$id") ?: JSONObject(); f(s); m.put("s$id", s); saveMeta(m)
+    }
+
+    var showHidden: Boolean
+        get() = prefs.getBoolean("show_hidden", false)
+        set(v) { prefs.edit().putBoolean("show_hidden", v).apply(); refreshAsync() }
+
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean("onboarding_done", false)
+        set(v) { prefs.edit().putBoolean("onboarding_done", v).apply() }
+
+    var selectedSpace: Int
+        get() = prefs.getInt("selected_space", 0)
+        set(v) { prefs.edit().putInt("selected_space", v).apply() }
+
+    // ---- loading ----------------------------------------------------------------------------------------------
+
+    fun refreshAsync() { scope.launch(Dispatchers.IO) { refresh() } }
+
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        if (!available) { _spaces.value = listOf(SpaceInfo(0, "", 0)); _apps.value = emptyMap(); return@withContext }
+        lock.withLock {
+            val core = BlackBoxCore.get()
+            var users = runCatching { core.users }.getOrNull().orEmpty().map { it.id }.distinct().sorted()
+            if (0 !in users) { runCatching { core.createUser(0) }; users = (users + 0).sorted() }
+            _spaces.value = users.map { id ->
+                val sm = spaceMeta(id)
+                SpaceInfo(id, sm.optString("name", ""), sm.optInt("color", id % SPACE_COLORS))
+            }
+            val pm = context.packageManager
+            val result = HashMap<Int, List<SpaceApp>>()
+            for (id in users) {
+                val list = runCatching { core.getInstalledApplications(0, id) }.getOrNull().orEmpty()
+                val order = spaceMeta(id).optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                result[id] = list.filterNotNull().filter { !it.packageName.isNullOrBlank() }.map { ai -> toApp(ai, id, pm) }
+                    .sortedWith(compareBy<SpaceApp>({ order.indexOf(it.packageName).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.title.lowercase() }))
+            }
+            _apps.value = result
+        }
+    }
+
+    private fun toApp(ai: ApplicationInfo, userId: Int, pm: android.content.pm.PackageManager): SpaceApp {
+        val m = appMeta(userId, ai.packageName)
+        // label / icon: from the copy the runtime keeps, else from the phone's installed app of the same package
+        val label = runCatching { BlackBoxCore.getPackageManager().getApplicationLabel(ai).toString() }.getOrNull()
+            ?: runCatching { pm.getApplicationLabel(pm.getApplicationInfo(ai.packageName, 0)).toString() }.getOrNull()
+            ?: ai.packageName
+        val icon = runCatching { BlackBoxCore.getPackageManager().getApplicationIcon(ai) }.getOrNull()
+            ?: runCatching { pm.getApplicationIcon(ai.packageName) }.getOrNull()
+        val version = runCatching { BlackBoxCore.getBPackageManager().getPackageInfo(ai.packageName, 0, userId)?.versionName }.getOrNull()
+        val loc = if (m.has("lat") && m.has("lng")) m.optDouble("lat") to m.optDouble("lng") else null
+        return SpaceApp(
+            packageName = ai.packageName, userId = userId, label = label, customLabel = m.optString("label", "").ifBlank { null },
+            icon = icon?.let { toBitmap(it, 144) }, versionName = version, locked = m.optBoolean("locked", false),
+            hidden = m.optBoolean("hidden", false), fakeLocation = loc,
+        )
+    }
+
+    // ---- spaces -----------------------------------------------------------------------------------------------
+
+    suspend fun createSpace(name: String): Int = withContext(Dispatchers.IO) {
+        val ids = _spaces.value.map { it.id }
+        val id = (0..ids.size + 1).first { it !in ids }
+        runCatching { BlackBoxCore.get().createUser(id) }
+        editSpace(id) { it.put("name", name); it.put("color", id % SPACE_COLORS) }
+        refresh(); id
+    }
+
+    suspend fun renameSpace(id: Int, name: String) = withContext(Dispatchers.IO) { editSpace(id) { it.put("name", name) }; refresh() }
+    suspend fun recolorSpace(id: Int, color: Int) = withContext(Dispatchers.IO) { editSpace(id) { it.put("color", color) }; refresh() }
+
+    /** Removes the space with every app and all their data in it (space 0 can only be emptied). */
+    suspend fun deleteSpace(id: Int) = withContext(Dispatchers.IO) {
+        val core = BlackBoxCore.get()
+        _apps.value?.get(id).orEmpty().forEach { a -> runCatching { core.uninstallPackageAsUser(a.packageName, id) }; removeShortcut(a) }
+        if (id != 0) runCatching { core.deleteUser(id) }
+        val m = meta(); m.remove("s$id"); m.keys().asSequence().toList().filter { it.startsWith("a$id/") }.forEach { m.remove(it) }; saveMeta(m)
+        if (selectedSpace == id) selectedSpace = 0
+        refresh()
+    }
+
+    // ---- apps -------------------------------------------------------------------------------------------------
+
+    fun isAdded(pkg: String, userId: Int): Boolean = _apps.value?.get(userId)?.any { it.packageName == pkg } == true
+
+    /** Adds a phone app to the space: the runtime uses the installed APKs (base + splits) in place, nothing is copied. */
+    suspend fun addInstalled(pkg: String, userId: Int, label: String): AddResult = withContext(Dispatchers.IO) {
+        if (pkg == context.packageName) return@withContext AddResult.Failed(pkg, "self")
+        _busy.value = label
+        try {
+            val r = BlackBoxCore.get().installPackageAsUser(pkg, userId)
+            if (r != null && r.success) {
+                editSpace(userId) { s -> val a = s.optJSONArray("order") ?: JSONArray(); a.put(pkg); s.put("order", a) }
+                AddResult.Ok(pkg)
+            } else AddResult.Failed(pkg, r?.msg ?: "unknown")
+        } catch (t: Throwable) {
+            AddResult.Failed(pkg, t.message ?: t.javaClass.simpleName)
+        } finally {
+            _busy.value = null
+            refresh()
+        }
+    }
+
+    /** Adds an APK file (an app that is not installed on the phone: incognito install). */
+    suspend fun addApkFile(apk: File, userId: Int): AddResult = withContext(Dispatchers.IO) {
+        _busy.value = apk.name
+        try {
+            val r = BlackBoxCore.get().installPackageAsUser(apk, userId)
+            if (r != null && r.success) AddResult.Ok(r.packageName ?: apk.name) else AddResult.Failed(apk.name, r?.msg ?: "unknown")
+        } catch (t: Throwable) {
+            AddResult.Failed(apk.name, t.message ?: t.javaClass.simpleName)
+        } finally {
+            _busy.value = null
+            refresh()
+        }
+    }
+
+    /** Starts the app inside its space. Returns false when the runtime could not resolve a launcher activity. */
+    suspend fun launch(pkg: String, userId: Int): Boolean = withContext(Dispatchers.IO) {
+        runCatching { BlackBoxCore.get().launchApk(pkg, userId) }.getOrDefault(false)
+    }
+
+    suspend fun stop(app: SpaceApp) = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) } }
+
+    suspend fun clearData(app: SpaceApp) = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().clearPackage(app.packageName, app.userId) }; Unit }
+
+    suspend fun remove(app: SpaceApp) = withContext(Dispatchers.IO) {
+        runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }
+        removeShortcut(app)
+        val m = meta(); m.remove("a${app.key}"); saveMeta(m)
+        refresh()
+    }
+
+    suspend fun rename(app: SpaceApp, label: String?) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("label", label ?: "") }; refresh() }
+    suspend fun setLocked(app: SpaceApp, locked: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("locked", locked) }; refresh() }
+    suspend fun setHidden(app: SpaceApp, hidden: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("hidden", hidden) }; refresh() }
+
+    fun isLocked(pkg: String, userId: Int): Boolean = appMeta(userId, pkg).optBoolean("locked", false)
+
+    /** Fake GPS position for one app in one space (null = real location). */
+    suspend fun setFakeLocation(app: SpaceApp, latLng: Pair<Double, Double>?) = withContext(Dispatchers.IO) {
+        runCatching {
+            val lm = BLocationManager.get()
+            if (latLng == null) lm.setPattern(app.userId, app.packageName, BLocationManager.CLOSE_MODE)
+            else {
+                lm.setLocation(app.userId, app.packageName, BLocation(latLng.first, latLng.second))
+                lm.setPattern(app.userId, app.packageName, BLocationManager.OWN_MODE)
+            }
+        }
+        editApp(app.userId, app.packageName) { if (latLng == null) { it.remove("lat"); it.remove("lng") } else { it.put("lat", latLng.first); it.put("lng", latLng.second) } }
+        refresh()
+    }
+
+    suspend fun moveTo(app: SpaceApp, index: Int) = withContext(Dispatchers.IO) {
+        val list = _apps.value?.get(app.userId).orEmpty().map { it.packageName }.toMutableList()
+        list.remove(app.packageName); list.add(index.coerceIn(0, list.size), app.packageName)
+        editSpace(app.userId) { it.put("order", JSONArray(list)) }
+        refresh()
+    }
+
+    // ---- Google services --------------------------------------------------------------------------------------
+
+    val gmsSupported: Boolean get() = available && runCatching { BlackBoxCore.get().isSupportGms }.getOrDefault(false)
+    fun gmsInstalled(userId: Int): Boolean = available && runCatching { BlackBoxCore.get().isInstallGms(userId) }.getOrDefault(false)
+    suspend fun installGms(userId: Int): Boolean = withContext(Dispatchers.IO) {
+        _busy.value = "Google Play services"
+        try { runCatching { BlackBoxCore.get().installGms(userId)?.success == true }.getOrDefault(false) } finally { _busy.value = null; refresh() }
+    }
+    suspend fun removeGms(userId: Int): Boolean = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().uninstallGms(userId) }.getOrDefault(false).also { refresh() } }
+
+    // ---- shortcuts --------------------------------------------------------------------------------------------
+
+    fun shortcutId(app: SpaceApp) = "space_${app.userId}_${app.packageName}"
+
+    fun launchIntent(pkg: String, userId: Int): Intent = Intent(context, SpaceLaunchActivity::class.java)
+        .setAction(SpaceLaunchActivity.ACTION)
+        .putExtra(SpaceLaunchActivity.EXTRA_PKG, pkg)
+        .putExtra(SpaceLaunchActivity.EXTRA_USER, userId)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+
+    /** Pins a launcher shortcut that opens the app in its space (through the lock when it is locked). */
+    fun pinShortcut(app: SpaceApp, spaceName: String?): Boolean {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
+        val label = if (spaceName.isNullOrBlank()) app.title else "${app.title} · $spaceName"
+        val icon = app.icon?.let { IconCompat.createWithAdaptiveBitmap(padForAdaptive(it)) }
+            ?: IconCompat.createWithResource(context, com.milad.micloner.R.mipmap.ic_launcher)
+        val info = ShortcutInfoCompat.Builder(context, shortcutId(app))
+            .setShortLabel(label.take(24)).setLongLabel(label)
+            .setIcon(icon)
+            .setIntent(launchIntent(app.packageName, app.userId))
+            .build()
+        return runCatching { ShortcutManagerCompat.requestPinShortcut(context, info, null) }.getOrDefault(false)
+    }
+
+    private fun removeShortcut(app: SpaceApp) {
+        runCatching {
+            val id = shortcutId(app)
+            ShortcutManagerCompat.disableShortcuts(context, listOf(id), context.getString(com.milad.micloner.R.string.space_shortcut_gone))
+            ShortcutManagerCompat.removeDynamicShortcuts(context, listOf(id))
+        }
+    }
+
+    companion object {
+        const val SPACE_COLORS = 6
+
+        fun toBitmap(d: Drawable, px: Int): Bitmap {
+            if (d is BitmapDrawable && d.bitmap != null && d.bitmap.width <= px * 2) return d.bitmap
+            val b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b); d.setBounds(0, 0, px, px); d.draw(c); return b
+        }
+
+        /** Adaptive icons draw the middle 72/108 of the bitmap: add the safe-zone margin around a legacy icon. */
+        fun padForAdaptive(src: Bitmap): Bitmap {
+            val size = (src.width * 108f / 72f).toInt().coerceAtLeast(1)
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out); c.drawColor(android.graphics.Color.WHITE)
+            val off = (size - src.width) / 2f
+            c.drawBitmap(src, off, off, null)
+            return out
+        }
+    }
+}

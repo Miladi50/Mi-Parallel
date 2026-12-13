@@ -50,7 +50,7 @@ class V150Prefs(context: Context) {
     fun snoozeUpdates(until: Long) { p.edit().putLong("updSnooze", until).apply(); _snooze.value = until }
 
     /** #68 which tab opens first ("apps" keeps the 1.4 behaviour). */
-    private val _start = str("startTab", "apps")
+    private val _start = str("startTab", "space")
     val startTab: StateFlow<String> = _start.asStateFlow()
     fun setStartTab(v: String) { p.edit().putString("startTab", v).apply(); _start.value = v }
 
@@ -141,7 +141,7 @@ class V150Prefs(context: Context) {
         if (o.has("textScale")) setTextScale(o.optDouble("textScale", 1.0).toFloat())
         if (o.has("theme")) setTheme(o.optString("theme", "ayineh"))
         if (o.has("myThemes")) setMyThemes(o.optString("myThemes", "[]"))
-        if (o.has("startTab")) setStartTab(o.optString("startTab", "apps"))
+        if (o.has("startTab")) setStartTab(o.optString("startTab", "space"))
         if (o.has("backupCompression")) setBackupCompression(o.optString("backupCompression", "zstd"))
         if (o.has("backupKdf")) setBackupKdf(o.optString("backupKdf", "argon2id"))
         if (o.has("nameTemplate")) setNameTemplate(o.optString("nameTemplate", "{app}"))

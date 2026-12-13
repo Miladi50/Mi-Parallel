@@ -1,0 +1,401 @@
+package com.milad.micloner.ui.space
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.milad.micloner.MiClonerApp
+import com.milad.micloner.R
+import com.milad.micloner.space.SpaceApp
+import com.milad.micloner.space.SpaceInfo
+import com.milad.micloner.space.SpaceLaunchActivity
+import com.milad.micloner.space.SpaceStore
+import com.milad.micloner.ui.components.navClearance
+import com.milad.micloner.ui.theme.Brand
+import com.milad.micloner.ui.theme.LocalMiExtras
+import kotlinx.coroutines.launch
+
+/** Colours of the spaces (badge ring on icons, chips): lapis, turquoise, saffron, pomegranate, forest, violet. */
+val SpacePalette = listOf(Brand.Lapis, Brand.Firouzeh, Brand.Saffron, Color(0xFFC2414B), Color(0xFF2E7D4F), Color(0xFF7A4FC2))
+
+fun spaceColor(i: Int): Color = SpacePalette[((i % SpacePalette.size) + SpacePalette.size) % SpacePalette.size]
+
+@Composable
+fun spaceTitle(s: SpaceInfo): String = s.name.ifBlank { stringResource(R.string.space_default_name, s.id + 1) }
+
+/** Opens an app inside its space through [SpaceLaunchActivity] (which also enforces the app lock). */
+fun launchInSpace(context: Context, store: SpaceStore, app: SpaceApp) {
+    runCatching { context.startActivity(store.launchIntent(app.packageName, app.userId)) }
+        .onFailure { Toast.makeText(context, R.string.space_launch_failed, Toast.LENGTH_LONG).show() }
+}
+
+/**
+ * Mi Parallel's home: the parallel space. A grid of the apps added to the selected space — tap to open, long-press for
+ * options, "+" to add apps — with space chips on top, and "Clone as separate app" (repackage) as the second mode.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SpaceScreen(onOpenApps: () -> Unit, onCloneAsApp: (String) -> Unit) {
+    val context = LocalContext.current
+    val store = (context.applicationContext as MiClonerApp).space ?: return
+    val c = MaterialTheme.colorScheme
+    val ex = LocalMiExtras.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val spaces by store.spaces.collectAsState()
+    val allApps by store.apps.collectAsState()
+    val busy by store.busy.collectAsState()
+    var selected by remember { mutableStateOf(store.selectedSpace) }
+    if (spaces.isNotEmpty() && spaces.none { it.id == selected }) selected = spaces.first().id
+    val space = spaces.firstOrNull { it.id == selected } ?: SpaceInfo(0, "", 0)
+    var showHidden by remember { mutableStateOf(store.showHidden) }
+    val apps = allApps?.get(selected).orEmpty().filter { showHidden || !it.hidden }
+    val hiddenCount = allApps?.get(selected).orEmpty().count { it.hidden }
+
+    var adding by remember { mutableStateOf(false) }
+    var optionsFor by remember { mutableStateOf<SpaceApp?>(null) }
+    var spaceSettings by remember { mutableStateOf(false) }
+    var newSpace by remember { mutableStateOf(false) }
+    var onboarding by remember { mutableStateOf(!store.onboardingDone) }
+
+    LaunchedEffect(Unit) { store.refresh() }
+
+    Box(Modifier.fillMaxSize().background(c.background)) {
+        Canvas(Modifier.fillMaxWidth().height(380.dp)) {
+            val tint = spaceColor(space.color)
+            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = if (ex.isDark) 0.22f else 0.16f), Color.Transparent), Offset(size.width * 0.85f, 0f), size.width), size.width, Offset(size.width * 0.85f, 0f))
+            drawCircle(Brush.radialGradient(listOf(ex.glow.copy(alpha = ex.glow.alpha * 1.8f), Color.Transparent), Offset(0f, size.height * 0.4f), size.width * 0.8f), size.width * 0.8f, Offset(0f, size.height * 0.4f))
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(84.dp),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navClearance()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                SpaceHeader(space, apps.size, onSettings = { spaceSettings = true })
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
+                SpaceChips(spaces, selected, onSelect = { selected = it; store.selectedSpace = it }, onNew = { newSpace = true }, enabled = store.available)
+            }
+            if (!store.available) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "unavailable") { UnavailableCard(store.unavailableReason, onOpenApps) }
+            }
+            if (onboarding && store.available) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "onboarding") {
+                    OnboardingCard(onDone = { onboarding = false; store.onboardingDone = true }, onAdd = { adding = true; onboarding = false; store.onboardingDone = true })
+                }
+            }
+            if (busy != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "busy") {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.secondaryContainer).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularWavyProgressIndicator(modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.space_adding, "\u2068${busy}\u2069"), color = c.onSecondaryContainer, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                    }
+                }
+            }
+            if (store.available) {
+                items(apps, key = { it.key }) { app ->
+                    SpaceTile(
+                        app = app,
+                        ring = spaceColor(space.color),
+                        modifier = Modifier.animateItem(),
+                        onClick = { launchInSpace(context, store, app) },
+                        onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); optionsFor = app },
+                    )
+                }
+                item(key = "add") { AddTile(onClick = { adding = true }) }
+                if (apps.isEmpty() && busy == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                        com.milad.micloner.ui.components.EmptyHint(
+                            R.drawable.ms_layers, stringResource(R.string.space_empty),
+                            actionLabel = stringResource(R.string.space_add_apps), onAction = { adding = true },
+                        )
+                    }
+                }
+                if (hiddenCount > 0) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "hidden") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = { showHidden = !showHidden; store.showHidden = showHidden }) {
+                                Icon(painterResource(if (showHidden) R.drawable.ms_visibility_off else R.drawable.ms_visibility), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(if (showHidden) R.string.space_hide_hidden else R.string.space_show_hidden, hiddenCount))
+                            }
+                        }
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "modes") { ModesCard(onCloneAsApp = onOpenApps) }
+        }
+    }
+
+    if (adding) AddAppsSheet(store, space, onDismiss = { adding = false })
+    optionsFor?.let { app ->
+        AppOptionsSheet(store, app, spaces, onDismiss = { optionsFor = null }, onCloneAsApp = { optionsFor = null; onCloneAsApp(app.packageName) })
+    }
+    if (spaceSettings) SpaceSettingsSheet(store, space, onDismiss = { spaceSettings = false })
+    if (newSpace) NameDialog(
+        title = stringResource(R.string.space_new_title),
+        initial = stringResource(R.string.space_default_name, (spaces.maxOfOrNull { it.id } ?: 0) + 2),
+        onDismiss = { newSpace = false },
+        onOk = { name -> newSpace = false; scope.launch { val id = store.createSpace(name); selected = id; store.selectedSpace = id } },
+    )
+}
+
+@Composable
+private fun SpaceHeader(space: SpaceInfo, count: Int, onSettings: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(spaceColor(space.color).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ms_layers), null, tint = spaceColor(space.color), modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = c.onBackground)
+            Text(
+                "${spaceTitle(space)} · " + androidx.compose.ui.res.pluralStringResource(R.plurals.space_app_count, count, count),
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onSettings) { Icon(painterResource(R.drawable.ms_tune), stringResource(R.string.space_settings), tint = c.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun SpaceChips(spaces: List<SpaceInfo>, selected: Int, onSelect: (Int) -> Unit, onNew: () -> Unit, enabled: Boolean) {
+    val c = MaterialTheme.colorScheme
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
+        items(spaces, key = { it.id }) { s ->
+            val sel = s.id == selected
+            val col = spaceColor(s.color)
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (sel) col else c.surfaceContainerHigh)
+                    .clickable { onSelect(s.id) }
+                    .animateContentSize()
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (sel) Color.White else col))
+                Spacer(Modifier.width(8.dp))
+                Text(spaceTitle(s), color = if (sel) Color.White else c.onSurface, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+        if (enabled) item(key = "new") {
+            Row(
+                Modifier.clip(CircleShape).border(1.dp, c.outlineVariant, CircleShape).clickable(onClick = onNew).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ms_add), null, Modifier.size(18.dp), tint = c.primary)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.space_new), color = c.primary, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpaceTile(app: SpaceApp, ring: Color, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val enter = remember { Animatable(0.8f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 8.dp)
+            .graphicsLayer { scaleX = enter.value; scaleY = enter.value; alpha = if (app.hidden) 0.5f else 1f },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            val bmp = app.icon
+            if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
+            else Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(c.surfaceContainerHighest))
+            // space badge: a small ring in the space colour (the "parallel" mark)
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(x = (-2).dp, y = (-2).dp).size(20.dp).clip(CircleShape)
+                    .background(c.surface).padding(2.dp).clip(CircleShape).background(ring),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(if (app.locked) R.drawable.ms_lock else R.drawable.ms_layers), null, tint = Color.White, modifier = Modifier.size(11.dp))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            app.title, style = MaterialTheme.typography.labelMedium, color = c.onSurface, maxLines = 2, minLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun AddTile(onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(c.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { Icon(painterResource(R.drawable.ms_add), stringResource(R.string.space_add_apps), tint = c.onPrimaryContainer, modifier = Modifier.size(28.dp)) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(R.string.space_add), style = MaterialTheme.typography.labelMedium, color = c.primary, maxLines = 2, minLines = 2, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun OnboardingCard(onDone: () -> Unit, onAdd: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(28.dp), color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp)) {
+            Text(stringResource(R.string.space_onb_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.space_onb_body), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(14.dp))
+            Step(1, R.drawable.ms_add, R.string.space_onb_s1)
+            Step(2, R.drawable.ms_touch_app, R.string.space_onb_s2)
+            Step(3, R.drawable.ms_shield_lock, R.string.space_onb_s3)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDone) { Text(stringResource(R.string.space_onb_later)) }
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = onAdd, shape = CircleShape) { Text(stringResource(R.string.space_add_apps)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(n: Int, icon: Int, text: Int) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(spaceColor(n - 1).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, tint = spaceColor(n - 1), modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+    }
+}
+
+@Composable
+private fun UnavailableCard(reason: String?, onOpenApps: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(24.dp), color = c.errorContainer.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ms_warning), null, tint = c.onErrorContainer)
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(R.string.space_unavailable_title), style = MaterialTheme.typography.titleMedium, color = c.onErrorContainer)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(when (reason) {
+                    "android_old" -> R.string.space_unavailable_android
+                    "abi" -> R.string.space_unavailable_abi
+                    else -> R.string.space_unavailable_failed
+                }),
+                style = MaterialTheme.typography.bodyMedium, color = c.onErrorContainer,
+            )
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(onClick = onOpenApps, shape = CircleShape) { Text(stringResource(R.string.space_mode_clone_action)) }
+        }
+    }
+}
+
+/** The second mode: a repackaged copy installed next to the original (Mi Cloner's engine). */
+@Composable
+private fun ModesCard(onCloneAsApp: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(24.dp), color = c.surfaceContainerLow, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Row(Modifier.clickable(onClick = onCloneAsApp).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(c.tertiaryContainer), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ms_content_copy), null, tint = c.onTertiaryContainer)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.space_mode_clone_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.space_mode_clone_body), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            Icon(painterResource(R.drawable.ms_chevron_right), null, tint = c.onSurfaceVariant)
+        }
+    }
+}

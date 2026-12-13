@@ -47,8 +47,21 @@ class MiClonerApp : Application(), androidx.work.Configuration.Provider {
     lateinit var graph: AppGraph
         private set
 
+    /** Mi Parallel 1.0: the parallel space (null outside the main process or when the runtime is unavailable). */
+    var space: com.milad.micloner.space.SpaceStore? = null
+        private set
+
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        // Parallel-space runtime: must hook in before anything else runs, in every process (main, :black, :pN).
+        runCatching { com.milad.micloner.space.SpaceEngine.attach(this, base) }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        runCatching { com.milad.micloner.space.SpaceEngine.create() }
+        // The runtime's own processes (space server and the apps running in a space) need nothing of Mi Parallel's UI.
+        if (com.milad.micloner.space.SpaceEngine.isEngineProcess(this)) return
         // v1.3: the dex rewrite helper process needs nothing else.
         if (android.os.Build.VERSION.SDK_INT >= 28 && android.app.Application.getProcessName()?.endsWith(":dexrw") == true) return
         // Diagnostics: keep Mi Parallel's own crashes (with stack trace) for Settings → Diagnostics.
@@ -58,6 +71,7 @@ class MiClonerApp : Application(), androidx.work.Configuration.Provider {
             previous?.uncaughtException(th, e)
         }
         graph = AppGraph(this)
+        space = com.milad.micloner.space.SpaceStore(this, graph.scope).also { it.refreshAsync() }
         // v1.5.0 #89: re-open the root channel the user switched on (su prompt only the first time)
         if (graph.v150.root.value) com.milad.micloner.installer.Privileged.setRootEnabled(true)
         // UI language: "Phone default" (empty app-locale list) unless the user picked one in Settings.

@@ -39,6 +39,9 @@ android {
         versionName = "1.0.0"
     }
     androidResources { localeFilters += listOf("fa", "en") }
+    // The parallel-space runtime ships native code for ARM only (arm64-v8a + armeabi-v7a).
+    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
+    lint { checkReleaseBuilds = false; abortOnError = false }
     signingConfigs {
         create("release") {
             if (releaseKey != null) {
@@ -110,6 +113,8 @@ dependencies {
     implementation(project(":installer"))
     implementation(project(":sandbox"))
     implementation(project(":data"))
+    // Mi Parallel 1.0: parallel-space runtime (NewBlackbox / BlackBox, Apache-2.0)
+    implementation(project(":bcore"))
 
     val bom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(bom)

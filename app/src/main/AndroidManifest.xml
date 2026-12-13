@@ -246,6 +246,20 @@
         </receiver>
 
         <!-- Locked clones open through this gate (pinned shortcut): biometric / screen lock or PIN. -->
+        <!-- Mi Parallel: opens an app inside its parallel space (Space tab, home-screen shortcuts). -->
+        <activity
+            android:name=".space.SpaceLaunchActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MiCloner.Gate"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true">
+            <intent-filter>
+                <action android:name="com.miladi.miparallel.space.LAUNCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".lock.LockGateActivity"
             android:exported="false"

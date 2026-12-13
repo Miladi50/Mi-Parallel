@@ -87,7 +87,7 @@ fun StartPageCard() {
     SectionCard(stringResource(R.string.sp_title), icon = R.drawable.ms_home) {
         Text(stringResource(R.string.sp_desc), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
-        val opts = listOf("home" to R.string.nav_home, "apps" to R.string.nav_apps)
+        val opts = listOf("space" to R.string.nav_space, "home" to R.string.nav_home, "apps" to R.string.nav_apps)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             opts.forEachIndexed { i, (k, res) ->
                 SegmentedButton(selected = start == k, onClick = { graph.v150.setStartTab(k) }, shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(stringResource(res)) }

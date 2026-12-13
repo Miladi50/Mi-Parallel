@@ -96,6 +96,8 @@ import java.io.File
 val LocalGraph = staticCompositionLocalOf<AppGraph> { error("AppGraph not provided") }
 
 enum class MainTab(val label: Int, val icon: Int) {
+    /** Mi Parallel 1.0: the parallel space (apps running inside Mi Parallel). */
+    SPACE(R.string.nav_space, R.drawable.ms_layers),
     /** v1.5.0 #68 dashboard. */
     HOME(R.string.nav_home, R.drawable.ms_dashboard),
     APPS(R.string.nav_apps, R.drawable.ms_apps),
@@ -189,7 +191,7 @@ fun MiClonerRoot(
     val graph = LocalGraph.current
     val scope = rememberCoroutineScope()
     // v1.5.0 #68: the opening page is a setting (Apps by default, as in 1.4)
-    val startTab = remember { if (graph.v150.startTab.value == "home") MainTab.HOME else MainTab.APPS }
+    val startTab = remember { when (graph.v150.startTab.value) { "home" -> MainTab.HOME; "apps" -> MainTab.APPS; else -> MainTab.SPACE } }
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var activityOpen by remember { mutableStateOf(false) }
     if (activityOpen) com.milad.micloner.ui.clones.ActivitySheet { activityOpen = false }
@@ -466,6 +468,10 @@ fun MiClonerRoot(
                     ) { t ->
                         tabHolder.SaveableStateProvider(t.name) {
                             when (t) {
+                                MainTab.SPACE -> com.milad.micloner.ui.space.SpaceScreen(
+                                    onOpenApps = { tab = MainTab.APPS },
+                                    onCloneAsApp = { pkg -> stack.add(Route.Editor(EditorSource.Installed(pkg))) },
+                                )
                                 MainTab.HOME -> com.milad.micloner.ui.home.HomeDashboard(com.milad.micloner.ui.home.HomeActions(
                                     openApps = { tab = MainTab.APPS },
                                     openClones = { tab = MainTab.CLONES },
@@ -588,7 +594,7 @@ private fun FloatingNav(
                     .background(bg)
                     .clickable(remember { MutableInteractionSource() }, indication = androidx.compose.material3.ripple()) { onSelect(t) }
                     .animateContentSize(spring(dampingRatio = 0.6f, stiffness = 800f))
-                    .padding(horizontal = if (sel) 18.dp else 14.dp, vertical = 12.dp),
+                    .padding(horizontal = if (sel) 16.dp else 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
