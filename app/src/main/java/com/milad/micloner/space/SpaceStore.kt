@@ -229,6 +229,34 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     fun isLocked(pkg: String, userId: Int): Boolean = appMeta(userId, pkg).optBoolean("locked", false)
 
+    /** "Bypass detection" (anti-virtualization hardening) for one app. On by default; stored per package in the engine.
+     *  Takes effect the next time the app is launched (it is read in the guest process at bind time). */
+    fun isAntiDetect(pkg: String): Boolean =
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg) }.getOrDefault(true)
+
+    suspend fun setAntiDetect(app: SpaceApp, enabled: Boolean) = withContext(Dispatchers.IO) {
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(app.packageName, enabled) }
+        // Restart the app so the change applies on next launch.
+        runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
+        Unit
+    }
+
+    /** Device profile (reported phone model) for one app. "off" = report the real device. Applies on next launch. */
+    fun deviceProfile(pkg: String): String =
+        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.get(pkg) }.getOrDefault("off")
+
+    /** id -> display name, with "off" first. */
+    fun deviceProfileChoices(): List<Pair<String, String>> =
+        listOf("off" to "off") + runCatching {
+            top.niunaijun.blackbox.core.env.DeviceProfile.presets().map { (id, v) -> id to v[0] }
+        }.getOrDefault(emptyList())
+
+    suspend fun setDeviceProfile(app: SpaceApp, profileId: String) = withContext(Dispatchers.IO) {
+        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.set(app.packageName, profileId) }
+        runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
+        Unit
+    }
+
     /** Fake GPS position for one app in one space (null = real location). */
     suspend fun setFakeLocation(app: SpaceApp, latLng: Pair<Double, Double>?) = withContext(Dispatchers.IO) {
         runCatching {

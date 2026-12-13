@@ -32,7 +32,7 @@ android {
     namespace = "com.milad.micloner"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "com.miladi.miparallel"
+        applicationId = "com.milad.miparallel"
         minSdk = 26
         // 1.1.0: targetSdk 28 on purpose. Apps in a parallel space run inside Mi Parallel's processes and inherit its
         // targetSdk for platform checks: on 34+ the system rejects writable dynamically loaded code, receivers
@@ -40,8 +40,8 @@ android {
         // most guests. BlackBox / NewBlackbox / VirtualApp hosts all target 28 for the same reason. (Android 15+
         // still installs targetSdk >= 24 apps.)
         targetSdk = 28
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
     androidResources { localeFilters += listOf("fa", "en") }
     // Release: ARM (arm64-v8a + armeabi-v7a). The CI emulator test builds with -Pmp.abis=x86_64.

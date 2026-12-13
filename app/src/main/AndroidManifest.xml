@@ -75,7 +75,7 @@
         <!-- adb-only test hook (CI emulator smoke test); rejects every caller except the shell / root uid. -->
         <provider
             android:name=".space.SpaceTestProvider"
-            android:authorities="com.miladi.miparallel.spacetest"
+            android:authorities="com.milad.miparallel.spacetest"
             android:exported="true" />
 
         <!-- Opens an app inside its parallel space (grid, home-screen shortcuts): app lock + launch splash. -->
@@ -87,7 +87,7 @@
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
             <intent-filter>
-                <action android:name="com.miladi.miparallel.space.LAUNCH" />
+                <action android:name="com.milad.miparallel.space.LAUNCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -97,7 +97,7 @@
             android:name=".core.update.SelfUpdater$StatusReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.miladi.miparallel.UPDATE_STATUS" />
+                <action android:name="com.milad.miparallel.UPDATE_STATUS" />
             </intent-filter>
         </receiver>
 

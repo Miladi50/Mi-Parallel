@@ -99,9 +99,9 @@ jobs:
         run: |
           VER="${{ steps.apk.outputs.version }}"
           TAG="v$VER"
-          if [ -f docs/release-notes.md ]; then NOTES="--notes-file docs/release-notes.md"; else NOTES="--generate-notes"; fi
+          # Release body is intentionally empty (no changelog / What's New text published on GitHub).
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "Mi Parallel $TAG" $NOTES
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Mi Parallel $TAG" --notes ""
           fi
           gh release upload "$TAG" "out/MiParallel-v${VER}.apk" --clobber
           gh release view "$TAG" --json url,assets -q '.url, (.assets[].browserDownloadUrl)'

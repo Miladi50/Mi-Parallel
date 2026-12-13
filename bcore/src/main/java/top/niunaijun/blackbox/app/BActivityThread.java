@@ -68,6 +68,8 @@ import top.niunaijun.blackbox.core.IBActivityThread;
 import top.niunaijun.blackbox.core.IOCore;
 import top.niunaijun.blackbox.core.NativeCore;
 import top.niunaijun.blackbox.core.env.VirtualRuntime;
+import top.niunaijun.blackbox.core.env.AntiDetectConfig;
+import top.niunaijun.blackbox.core.env.BEnvironment;
 import top.niunaijun.blackbox.core.system.user.BUserHandle;
 import top.niunaijun.blackbox.entity.AppConfig;
 import top.niunaijun.blackbox.entity.am.ReceiverData;
@@ -419,6 +421,49 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
 
         NativeCore.init(Build.VERSION.SDK_INT);
+
+        // Mi Parallel: anti-virtualization hardening. On by default per guest; the user can turn it off per app when it
+        // breaks something. Runs before the guest's Application.onCreate so an integrity self-check sees a clean env.
+        try {
+            if (AntiDetectConfig.isEnabled(packageName)) {
+                String hostPkg = BlackBoxCore.getHostPkg();
+                java.util.List<String> hide = new java.util.ArrayList<>();
+                if (hostPkg != null) hide.add(hostPkg);
+                hide.add("blackbox");
+                hide.add("niunaijun");
+                hide.add("miparallel");
+                try {
+                    String root = BEnvironment.getVirtualRoot().getAbsolutePath();
+                    if (root != null) hide.add(root);
+                } catch (Throwable ignored) {
+                }
+                NativeCore.enableAntiDetection(packageName, hostPkg, hide.toArray(new String[0]));
+                SpaceLog.i("hardening_on", packageName, getUserId(), "anti-detection enabled");
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "anti-detection enable failed: " + t.getMessage());
+        }
+
+        // Mi Parallel: optional per-app device profile (report a different phone model). Off by default.
+        try {
+            String profile = top.niunaijun.blackbox.core.env.DeviceProfile.get(packageName);
+            if (profile != null && !top.niunaijun.blackbox.core.env.DeviceProfile.OFF.equals(profile)) {
+                String[] kv = top.niunaijun.blackbox.core.env.DeviceProfile.spoofProps(profile);
+                if (kv != null) NativeCore.setSpoofProps(kv);
+                for (String[] bf : top.niunaijun.blackbox.core.env.DeviceProfile.buildFields(profile)) {
+                    try {
+                        java.lang.reflect.Field f = Build.class.getField(bf[0]);
+                        f.setAccessible(true);
+                        f.set(null, bf[1]);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                SpaceLog.i("device_profile", packageName, getUserId(), "profile=" + profile);
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "device profile failed: " + t.getMessage());
+        }
+
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
 

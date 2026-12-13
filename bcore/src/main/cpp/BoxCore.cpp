@@ -16,6 +16,9 @@
 #include "Utils/HexDump.h"
 #include "hidden_api.h"
 #include "Utils/VirtualSpoof.h"
+#include "Utils/AntiDetection.h"
+#include <string>
+#include <vector>
 
 struct {
     JavaVM *vm;
@@ -154,8 +157,36 @@ jboolean setSpoofProps(JNIEnv *env, jclass clazz, jobjectArray kv) {
     return virtual_spoof_set(props) ? JNI_TRUE : JNI_FALSE;
 }
 
+// Mi Parallel: turn on native anti-virtualization hardening for this guest process.
+jboolean enableAntiDetection(JNIEnv *env, jclass clazz, jstring guestPkg, jstring hostPkg, jobjectArray hide) {
+    std::string guest, host;
+    if (guestPkg) {
+        const char *s = env->GetStringUTFChars(guestPkg, nullptr);
+        if (s) { guest = s; env->ReleaseStringUTFChars(guestPkg, s); }
+    }
+    if (hostPkg) {
+        const char *s = env->GetStringUTFChars(hostPkg, nullptr);
+        if (s) { host = s; env->ReleaseStringUTFChars(hostPkg, s); }
+    }
+    std::vector<std::string> words;
+    if (hide) {
+        jsize n = env->GetArrayLength(hide);
+        for (jsize i = 0; i < n; ++i) {
+            auto w = (jstring) env->GetObjectArrayElement(hide, i);
+            if (w) {
+                const char *s = env->GetStringUTFChars(w, nullptr);
+                if (s) { words.emplace_back(s); env->ReleaseStringUTFChars(w, s); }
+                env->DeleteLocalRef(w);
+            }
+        }
+    }
+    antidetect_enable(guest, host, words);
+    return JNI_TRUE;
+}
+
 static JNINativeMethod gMethods[] = {
         {"setSpoofProps", "([Ljava/lang/String;)Z",               (void *) setSpoofProps},
+        {"enableAntiDetection", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Z", (void *) enableAntiDetection},
         {"disableHiddenApi", "()Z",                               (void *) disableHiddenApi},
         {"disableResourceLoading", "()Z",                         (void *) disableResourceLoading},
         {"hideXposed", "()V",                                     (void *) hideXposed},

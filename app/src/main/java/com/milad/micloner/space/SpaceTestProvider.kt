@@ -16,13 +16,13 @@ import java.io.File
  * Test hook for the CI emulator smoke test (and for developers with adb). Only the adb shell (uid 2000) or root may
  * call it; every other caller gets a SecurityException, so it exposes nothing to other apps.
  *
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method add --arg <installed package> [--extra user:i:0]
- *   adb shell content write --uri content://com.miladi.miparallel.spacetest/apk/test.apk < test.apk
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method addApk --arg test.apk
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method launch --arg <package>
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method state --arg <package>
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method events
- *   adb shell content call --uri content://com.miladi.miparallel.spacetest --method fakecrash --arg <package>
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method add --arg <installed package> [--extra user:i:0]
+ *   adb shell content write --uri content://com.milad.miparallel.spacetest/apk/test.apk < test.apk
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method addApk --arg test.apk
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method launch --arg <package>
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method state --arg <package>
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method events
+ *   adb shell content call --uri content://com.milad.miparallel.spacetest --method fakecrash --arg <package>
  */
 class SpaceTestProvider : ContentProvider() {
     override fun onCreate(): Boolean = true

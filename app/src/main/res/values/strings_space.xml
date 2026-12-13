@@ -52,6 +52,12 @@
     <string name="space_hide">Hide from the grid</string>
     <string name="space_unhide">Show in the grid</string>
     <string name="space_hide_sub">Incognito: only visible when you show hidden apps.</string>
+    <string name="space_antidetect">Bypass detection</string>
+    <string name="space_antidetect_sub">Hide the parallel space so apps with anti-tamper or root checks (e.g. banking apps) will run. On by default; turn off if an app misbehaves.</string>
+    <string name="space_antidetect_applied">Applied — reopen the app for it to take effect.</string>
+    <string name="space_device_profile">Device profile</string>
+    <string name="space_device_profile_off">Real device</string>
+    <string name="space_device_profile_hint">Report a different phone model to this app. Leave on "Real device" unless you need to change it — an inconsistent model can itself trip some checks.</string>
     <string name="space_fake_location">Fake location</string>
     <string name="space_fake_location_off">Off — the real location is used</string>
     <string name="space_fake_location_hint">This app will see the position below instead of the real GPS location.</string>

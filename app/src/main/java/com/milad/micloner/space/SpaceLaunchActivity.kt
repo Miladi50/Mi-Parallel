@@ -74,7 +74,7 @@ import java.io.File
  */
 class SpaceLaunchActivity : AppCompatActivity() {
     companion object {
-        const val ACTION = "com.miladi.miparallel.space.LAUNCH"
+        const val ACTION = "com.milad.miparallel.space.LAUNCH"
         const val EXTRA_PKG = "space_pkg"
         const val EXTRA_USER = "space_user"
         /** Set by the Space screen when the user already passed the lock there. */

@@ -41,7 +41,7 @@ object SelfUpdater {
     val prompt = MutableStateFlow<SelfUpdate.Release?>(null)
 
     const val THROTTLE_MS = 12L * 60 * 60 * 1000
-    private const val ACTION_INSTALL_STATUS = "com.miladi.miparallel.UPDATE_STATUS"
+    private const val ACTION_INSTALL_STATUS = "com.milad.miparallel.UPDATE_STATUS"
 
     private fun open(url: String, ctx: Context, followRedirects: Boolean = true): HttpURLConnection {
         require(SelfUpdate.allowedUrl(url)) { "blocked host" }

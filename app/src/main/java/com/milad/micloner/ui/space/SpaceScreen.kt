@@ -86,8 +86,37 @@ import com.milad.micloner.ui.theme.Brand
 import com.milad.micloner.ui.theme.LocalMiExtras
 import kotlinx.coroutines.launch
 
-/** Colours of the spaces (badge ring on icons, chips): lapis, turquoise, saffron, pomegranate, forest, violet. */
-val SpacePalette = listOf(Brand.Lapis, Brand.Firouzeh, Brand.Saffron, Color(0xFFC2414B), Color(0xFF2E7D4F), Color(0xFF7A4FC2))
+/**
+ * Colours of the spaces (badge ring on icons, chips). The first six are the originals (lapis, turquoise, saffron,
+ * pomegranate, forest, violet); kept at their original indices so existing spaces keep their colour. The rest are a
+ * rich Material-tone palette. Indices are persisted, so only append — never reorder or remove.
+ */
+val SpacePalette = listOf(
+    Brand.Lapis,          // 0  lapis
+    Brand.Firouzeh,       // 1  turquoise
+    Brand.Saffron,        // 2  saffron
+    Color(0xFFC2414B),    // 3  pomegranate
+    Color(0xFF2E7D4F),    // 4  forest
+    Color(0xFF7A4FC2),    // 5  violet
+    Color(0xFF1E88E5),    // 6  blue
+    Color(0xFF00ACC1),    // 7  cyan
+    Color(0xFF00897B),    // 8  teal
+    Color(0xFF43A047),    // 9  green
+    Color(0xFF7CB342),    // 10 lime
+    Color(0xFFC0CA33),    // 11 citron
+    Color(0xFFFDD835),    // 12 yellow
+    Color(0xFFFB8C00),    // 13 orange
+    Color(0xFFF4511E),    // 14 deep orange
+    Color(0xFF6D4C41),    // 15 brown
+    Color(0xFFE53935),    // 16 red
+    Color(0xFFD81B60),    // 17 pink
+    Color(0xFFEC407A),    // 18 rose
+    Color(0xFF8E24AA),    // 19 purple
+    Color(0xFF5E35B1),    // 20 deep purple
+    Color(0xFF3949AB),    // 21 indigo
+    Color(0xFF546E7A),    // 22 blue grey
+    Color(0xFF78909C),    // 23 slate
+)
 
 fun spaceColor(i: Int): Color = SpacePalette[((i % SpacePalette.size) + SpacePalette.size) % SpacePalette.size]
 

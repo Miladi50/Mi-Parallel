@@ -204,6 +204,9 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     var rename by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    var antiDetect by remember(app.packageName) { mutableStateOf(store.isAntiDetect(app.packageName)) }
+    var deviceProfile by remember(app.packageName) { mutableStateOf(store.deviceProfile(app.packageName)) }
+    var profilePicker by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -236,6 +239,14 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
             OptionRow(if (app.hidden) R.drawable.ms_visibility else R.drawable.ms_visibility_off, stringResource(if (app.hidden) R.string.space_unhide else R.string.space_hide), stringResource(R.string.space_hide_sub)) {
                 scope.launch { store.setHidden(app, !app.hidden) }; onDismiss()
             }
+            SwitchLine(R.drawable.ms_lock, stringResource(R.string.space_antidetect), stringResource(R.string.space_antidetect_sub), antiDetect) { on ->
+                antiDetect = on
+                scope.launch { store.setAntiDetect(app, on) }
+                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
+            }
+            OptionRow(R.drawable.ms_public, stringResource(R.string.space_device_profile),
+                store.deviceProfileChoices().firstOrNull { it.first == deviceProfile }?.second
+                    ?.takeIf { deviceProfile != "off" } ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
             OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_location),
                 app.fakeLocation?.let { "%.5f, %.5f".format(java.util.Locale.US, it.first, it.second) } ?: stringResource(R.string.space_fake_location_off)) { location = true }
             OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_stop), stringResource(R.string.space_stop_sub)) {
@@ -249,6 +260,36 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
 
     if (rename) NameDialog(stringResource(R.string.space_rename), app.title, onDismiss = { rename = false }) { n ->
         rename = false; scope.launch { store.rename(app, n.takeIf { it != app.label }) }; onDismiss()
+    }
+    if (profilePicker) {
+        val choices = store.deviceProfileChoices()
+        AlertDialog(
+            onDismissRequest = { profilePicker = false },
+            title = { Text(stringResource(R.string.space_device_profile)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.space_device_profile_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    choices.forEach { (id, name) ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                                deviceProfile = id; profilePicker = false
+                                scope.launch { store.setDeviceProfile(app, id) }
+                                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
+                            }.padding(vertical = 12.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(if (id == deviceProfile) R.drawable.ms_check else R.drawable.ms_public), null,
+                                tint = if (id == deviceProfile) c.primary else c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Text(if (id == "off") stringResource(R.string.space_device_profile_off) else name,
+                                color = if (id == deviceProfile) c.primary else c.onSurface)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { profilePicker = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     if (location) LocationDialog(app.fakeLocation, onDismiss = { location = false }) { ll ->
         location = false; scope.launch { store.setFakeLocation(app, ll) }; onDismiss()
@@ -364,7 +405,7 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.space_color), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 8) {
                 SpacePalette.forEachIndexed { i, col ->
                     Box(
                         Modifier.size(36.dp).clip(CircleShape).background(col).clickable { scope.launch { store.recolorSpace(space.id, i) } },

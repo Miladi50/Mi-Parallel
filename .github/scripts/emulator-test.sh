@@ -3,8 +3,8 @@
 # Exit code 0 only when the in-repo guest app launched inside the parallel space and showed its activity.
 set -u
 APKS="$1"; OUT="$2"; mkdir -p "$OUT"
-HOST=com.miladi.miparallel
-URI=content://com.miladi.miparallel.spacetest
+HOST=com.milad.miparallel
+URI=content://com.milad.miparallel.spacetest
 GUEST=com.miladi.mptest.guest
 SUMMARY="$OUT/summary.txt"
 : > "$SUMMARY"
@@ -76,7 +76,7 @@ done
 
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
-adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.miladi.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
+adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
 
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"

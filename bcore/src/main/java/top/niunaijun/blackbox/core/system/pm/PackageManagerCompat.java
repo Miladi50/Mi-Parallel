@@ -306,6 +306,32 @@ public class PackageManagerCompat {
         ai.sourceDir = sourceDir;
         ai.uid = p.mExtras.appId;
 
+        // Mi Parallel (split-APK fix): config/feature splits (split_config.*.apk, feature modules) hold their own dex
+        // and native libs. Without them on the class path a split app crashes with ClassNotFoundException for a class
+        // that lives in a split (seen with ir.sep.sesoot). The split APKs already live on disk next to base.apk, so
+        // put every split's path on the generated ApplicationInfo; the framework then builds a class loader over
+        // base + all splits. We read them from the real installed app (host PM), which is authoritative.
+        if (BuildCompat.isL()) {
+            try {
+                ApplicationInfo real = BlackBoxCore.getPackageManager().getApplicationInfo(p.packageName, 0);
+                String[] splitDirs = real != null ? real.splitSourceDirs : null;
+                if (splitDirs != null && splitDirs.length > 0) {
+                    ai.splitSourceDirs = splitDirs;
+                    ai.splitPublicSourceDirs = (real.splitPublicSourceDirs != null && real.splitPublicSourceDirs.length > 0)
+                            ? real.splitPublicSourceDirs : splitDirs;
+                    try {
+                        // splitNames is a hidden field; copy it when present so split dependency resolution stays sane.
+                        java.lang.reflect.Field f = ApplicationInfo.class.getField("splitNames");
+                        Object names = f.get(real);
+                        if (names != null) f.set(ai, names);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable t) {
+                // not installed on the device (APK-file install): keep whatever the parser set on p.applicationInfo.
+            }
+        }
+
 
         if (BuildCompat.isL()) {
             BRApplicationInfoL.get(ai)._set_primaryCpuAbi(Build.CPU_ABI);

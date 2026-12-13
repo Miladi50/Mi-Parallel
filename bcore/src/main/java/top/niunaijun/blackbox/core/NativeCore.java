@@ -42,6 +42,10 @@ public class NativeCore {
      *  native hook is unavailable (x86_64 builds); the Java-level Build fields are spoofed regardless. */
     public static native boolean setSpoofProps(String[] keyValues);
 
+    /** Mi Parallel: turn on native anti-virtualization hardening for this guest process. Hides the container from the
+     *  guest (cmdline/maps/mounts scrub, TracerPid reset, root/Frida/Xposed path blocking). No-op on x86_64. */
+    public static native boolean enableAntiDetection(String guestPkg, String hostPkg, String[] hideWords);
+
 
     @Keep
     public static int getCallingUid(int origCallingUid) {
