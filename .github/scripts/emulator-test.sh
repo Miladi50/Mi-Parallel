@@ -88,6 +88,21 @@ log "guest report (bypass off): $REP"
 SPLIT_OK=0
 case "$REP" in *"split=ok (split-dex-ok)"*) SPLIT_OK=1; log "RESULT split dex on guest class path: PASS";; *) log "RESULT split dex on guest class path: FAIL";; esac
 
+# ---- 1.4: per-app locale (ILocaleManager proxy). On SDK 33+ the guest calls LocaleManager
+# .setApplicationLocales() uncaught in onCreate (the 70mai / AndroidX AppCompat crash path). Before 1.4
+# that threw SecurityException (CHANGE_CONFIGURATION) and the activity never resumed; now it must succeed
+# and resume. The service does not exist before Tiramisu, so older emulators skip the probe. ----
+SDK=$(tr -d '\r' < "$OUT/sdk.txt" 2>/dev/null)
+LOCALE_OK=1
+if [ "${SDK:-0}" -ge 33 ] 2>/dev/null; then
+  case "$REP" in
+    *MP_LOCALE_OK*) LOCALE_OK=1; log "RESULT setApplicationLocales (per-app locale) on SDK $SDK: PASS";;
+    *) LOCALE_OK=0; log "RESULT setApplicationLocales (per-app locale) on SDK $SDK: FAIL";;
+  esac
+else
+  log "RESULT setApplicationLocales: SKIP (SDK ${SDK:-?} < 33)"
+fi
+
 log "== relaunch the guest with Bypass detection ON"
 adb logcat -c || true
 log "bypass: $(call bypass --arg "$GUEST" --extra on:b:true)"
@@ -127,6 +142,37 @@ log "RESULT guest runs with bypass on: $([ "$BYPASS_RUNS" = 1 ] && echo PASS || 
 log "RESULT detection reads filtered with bypass on: $([ "$BYPASS_OK" = 1 ] && echo PASS || echo FAIL)"
 log "bypass off again: $(call bypass --arg "$GUEST" --extra on:b:false)"
 
+# ---- 1.4 DIAGNOSTIC (non-gating): 724 / ir.sep.sesoot, DexProtector-packed. Add it to the space on x86_64
+# and capture the EXACT native cause of the JNI_OnLoad failure (or prove it launches). Never fails the build. ----
+DP=ir.sep.sesoot
+if adb shell pm path "$DP" >/dev/null 2>&1; then
+  log "== [diag] 724 ($DP) DexProtector"
+  adb logcat -c || true
+  log "[diag] add $DP: $(call add --arg "$DP")"
+  log "[diag] install state $DP: $(call state --arg "$DP" --extra channel:s:install)"
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 2
+  log "[diag] launch $DP: $(call launch --arg "$DP")"
+  for t in $(seq 1 30); do
+    st=$(call state --arg "$DP")
+    case "$st" in *activity_resumed*|*crashed*|*failed*) break;; esac
+    sleep 1
+  done
+  sleep 3
+  DPSTATE="$(call state --arg "$DP")"
+  log "[diag] launch state $DP: $DPSTATE"
+  adb exec-out screencap -p > "$OUT/95-$DP.png" || true
+  adb logcat -d > "$OUT/logcat-$DP.txt" 2>&1 || true
+  grep -iE "dexprotector|JNI_OnLoad|app_create_failed|bind_failed|$DP|UnsatisfiedLink|SIGABRT|libc :|abort|FORTIFY|tamper|integrity|emulator|frida|ptrace" "$OUT/logcat-$DP.txt" | grep -ivE "OpenGLRenderer|Choreographer" > "$OUT/diag-$DP.txt" || true
+  call events --extra lines:i:250 > "$OUT/events-$DP.txt" || true
+  case "$DPSTATE" in
+    *activity_resumed*) log "[diag] RESULT 724 launched: PASS";;
+    *) log "[diag] RESULT 724 launched: FAIL ($DPSTATE) — see diag-$DP.txt / logcat-$DP.txt";;
+  esac
+else
+  log "== [diag] 724 ($DP) not on device — DexProtector diagnostic skipped"
+fi
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -135,6 +181,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK)"
-# The build is green only when the engine works with the bypass off (the default) AND the guest still runs with it on.
-[ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ]
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK)"
+# The build is green only when the engine works with the bypass off (the default), the per-app locale
+# call succeeds (SDK 33+), AND the guest still runs with the bypass on.
+[ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$LOCALE_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ]

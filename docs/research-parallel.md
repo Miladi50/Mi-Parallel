@@ -85,3 +85,27 @@ Parallel Space FAQ ([parallel-app.com](http://parallel-app.com/faq_en.php?lan=en
 - Only the host ABI is available (no 32-bit guests on 64-bit-only phones).
 - Split bundles (.apks / .xapk) cannot be added as files yet; installed apps with splits work.
 - Device profile per app: the native hook exists (`NativeCore.setSpoofProps`), the picker UI is planned for a later version.
+
+## 7. App compatibility notes (v1.4.0 device testing)
+
+Device: Xiaomi redwood, Android 14 (SDK 34). Four categories emerged.
+
+- **Normal apps — work.** Utilities (e.g. auto-clicker) and most everyday apps launch to a resumed activity.
+- **AndroidX per-app language — fixed in 1.4.** Apps using `AppCompatDelegate` per-app locales call
+  `LocaleManager.setApplicationLocales()`, which reached the real `LocaleManagerService` with the host uid and threw
+  `SecurityException: CHANGE_CONFIGURATION` (e.g. 70mai `com.banyac.midrive.app.na`). The engine now proxies
+  `android.app.ILocaleManager` (`ILocaleManagerProxy`), storing the guest's per-app locale inside the engine and
+  no-op'ing the real IPC. This is a common pattern, so it fixes a whole class of normal apps.
+- **App-level anti-virtualization self-check.** `com.dotin.wepod` (banking) throws from its *own*
+  `Application.onCreate` (a numeric self-check). This is logic inside the app, not an engine gap; path-substitution
+  anti-detection does not satisfy it. The remaining lever is that the guest's `dataDir` string still contains the host
+  package name; a per-guest path alias could help but is high-risk (identity spoofing in the install path caused the
+  v1.2 regression), so it is deferred until it can be done without regressing working apps.
+- **DexProtector native anti-tamper — 724 / `ir.sep.sesoot`.** NOTE: the "724" (۷۲۴, Saman/SEP) payment app **is**
+  `ir.sep.sesoot`; its launcher Application is `ir.sep.sesoot.ProtectedApp`. On attach it calls
+  `System.loadLibrary("dexprotector")`, whose `JNI_OnLoad` aborts inside the container (`UnsatisfiedLinkError:
+  JNI_OnLoad failed`), so the real (encrypted) classes never load and the launcher activity is reported as
+  `ClassNotFoundException`. The APK ships `libdexprotector.so` for arm64, armeabi-v7a, **x86 and x86_64**, so it can be
+  reproduced on an x86_64 emulator — CI now adds it as a non-gating diagnostic (`diag-ir.sep.sesoot.txt`) to capture the
+  exact native cause. DexProtector's native tamper check is the hard case; whether it can be satisfied in a
+  virtualization engine is still open (other parallel-space apps reportedly run it, so it is not assumed impossible).

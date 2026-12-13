@@ -7,8 +7,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.LocaleList;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.TextView;
@@ -33,6 +35,27 @@ public class MainActivity extends Activity {
         setContentView(text);
         line("MP_GUEST_OK");
         line("pkg=" + getPackageName());
+        // 1.4: reproduce the exact crash path of normal AndroidX AppCompat per-app language apps
+        // (e.g. com.banyac.midrive.app.na / 70mai). AppCompatDelegate.applyAppLocales() calls
+        // LocaleManager.setApplicationLocales() in the launching Activity's onCreate. Before 1.4 the
+        // guest hit the real LocaleManagerService with the host uid and threw SecurityException
+        // ("Neither user <uid> nor current process has CHANGE_CONFIGURATION"), so the activity never
+        // resumed. This call is deliberately UNCAUGHT: if the engine stops proxying ILocaleManager,
+        // the guest crashes here and the "activity_resumed" CI gate fails. SDK 33+ only (the service
+        // does not exist before Tiramisu).
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.app.LocaleManager lm =
+                    (android.app.LocaleManager) getSystemService(Context.LOCALE_SERVICE);
+            if (lm != null) {
+                lm.setApplicationLocales(LocaleList.forLanguageTags("fa"));
+                String tags = lm.getApplicationLocales().toLanguageTags();
+                line("locale=ok (MP_LOCALE_OK tags=" + tags + ")");
+            } else {
+                line("locale=skip (no LocaleManager)");
+            }
+        } else {
+            line("locale=skip (SDK " + Build.VERSION.SDK_INT + " < 33)");
+        }
         check("files", () -> {
             File f = new File(getFilesDir(), "probe.txt");
             try (FileOutputStream o = new FileOutputStream(f)) { o.write("hello".getBytes()); }

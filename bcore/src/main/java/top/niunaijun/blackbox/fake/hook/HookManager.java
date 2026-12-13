@@ -36,6 +36,7 @@ import top.niunaijun.blackbox.fake.service.IFingerprintManagerProxy;
 import top.niunaijun.blackbox.fake.service.IGraphicsStatsProxy;
 import top.niunaijun.blackbox.fake.service.IJobServiceProxy;
 import top.niunaijun.blackbox.fake.service.ILauncherAppsProxy;
+import top.niunaijun.blackbox.fake.service.ILocaleManagerProxy;
 import top.niunaijun.blackbox.fake.service.ILocationManagerProxy;
 import top.niunaijun.blackbox.fake.service.IMediaRouterServiceProxy;
 import top.niunaijun.blackbox.fake.service.IMediaSessionManagerProxy;
@@ -188,6 +189,13 @@ public class HookManager {
             
             if (BuildCompat.isR()) {
                 addInjector(new IPermissionManagerProxy());
+            }
+
+            // Per-app locale service exists from API 33 (Tiramisu). Proxy it so AndroidX
+            // AppCompat per-app language does not hit the real LocaleManagerService with the
+            // host uid (SecurityException CHANGE_CONFIGURATION).
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                addInjector(new ILocaleManagerProxy());
             }
             
             if (BuildCompat.isQ()) {

@@ -516,29 +516,32 @@ public class BActivityThread extends IBActivityThread.Stub {
             onBeforeCreateApplication(packageName, processName, packageContext);
             
             
+            // The real reason a guest's own Application refuses to start (a packer/protector aborting in
+            // its native init, an anti-virtualization self-check throwing) surfaces HERE, on the very first
+            // attempt. Capture it once and log THAT exact cause. Do NOT re-invoke makeApplication to "find"
+            // the cause: a second call re-runs the guest's attachBaseContext and its System.loadLibrary, and
+            // ART then only reports the degraded "JNI_OnLoad failed on a previous attempt" instead of the
+            // true first failure, while re-triggering the protector's native side effects.
+            Throwable makeAppCause = null;
             try {
                 application = BRLoadedApk.get(loadedApk).makeApplication(false, null);
-            } catch (Exception makeAppException) {
-                Slog.e(TAG, "Failed to makeApplication, trying fallback approach", makeAppException);
+            } catch (Throwable makeAppException) {
+                makeAppCause = makeAppException.getCause() != null ? makeAppException.getCause() : makeAppException;
+                Slog.e(TAG, "Failed to makeApplication", makeAppCause);
                 application = null;
             }
             
             
             if (application == null) {
-                Slog.w(TAG, "makeApplication returned null, attempting fallback creation");
-                // Mi Parallel: the reflection wrapper swallows the guest's own exception; call it once more directly
-                // so the real cause (e.g. a protector/packer refusing to start) lands in the Logs screen.
-                try {
-                    java.lang.reflect.Method m = loadedApk.getClass().getDeclaredMethod("makeApplication", boolean.class, Instrumentation.class);
-                    m.setAccessible(true);
-                    application = (Application) m.invoke(loadedApk, false, null);
-                } catch (java.lang.reflect.InvocationTargetException ite) {
-                    Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
+                if (makeAppCause != null) {
                     SpaceLog.e("app_create_failed", packageName, getUserId(),
-                            "Application class " + applicationInfo.className + " failed: " + cause, cause);
-                } catch (Throwable ignored) {
+                            "Application class " + applicationInfo.className + " failed: " + makeAppCause, makeAppCause);
+                } else {
+                    SpaceLog.e("app_create_failed", packageName, getUserId(),
+                            "Application class " + applicationInfo.className + " could not be created (makeApplication returned null)",
+                            new RuntimeException("makeApplication returned null"));
                 }
-                
+                Slog.w(TAG, "makeApplication returned null, attempting fallback creation");
                 
                 try {
                     application = BRLoadedApk.get(loadedApk).makeApplication(true, null);

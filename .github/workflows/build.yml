@@ -167,6 +167,19 @@ jobs:
           done
           ls -la emu-apks
 
+      # 1.4 DIAGNOSTIC (non-gating): 724 (ir.sep.sesoot) is DexProtector-packed and ships an x86_64
+      # libdexprotector.so, so it can run on this emulator. Fetch it so emulator-test.sh can add it to the
+      # space and capture the exact native cause of the DexProtector JNI_OnLoad failure (or prove it launches).
+      # Never fails the build: if the mirror is down the diagnostic is simply skipped.
+      - name: Download 724 (DexProtector diagnostic, non-gating)
+        continue-on-error: true
+        run: |
+          curl -sfL -A "hark" --max-time 120 -o "emu-apks/724.apk" \
+            "https://dl.androidha.com/ir.sep.sesoot/Sesoot-AndroidHa.apk" \
+            && echo "724 downloaded: $(du -h emu-apks/724.apk | cut -f1)" \
+            || echo "::warning::could not download 724 (ir.sep.sesoot); DexProtector diagnostic will be skipped"
+          ls -la emu-apks
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

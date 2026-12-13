@@ -1,10 +1,12 @@
 package com.milad.micloner.ui.space
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import top.niunaijun.blackbox.utils.SpaceLog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -112,12 +114,18 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
     }
     val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
+        onStarted()
         onDismiss()
-        scope.launch {
+        // Run on the durable app scope, never the sheet's composition scope: dismissing the sheet
+        // cancels rememberCoroutineScope(), which would silently drop the copy + enqueue.
+        graph.scope.launch {
             val f = withContext(Dispatchers.IO) { com.milad.micloner.ui.copyApk(context, uri) }
-            if (f == null) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show(); return@launch }
-            withContext(Dispatchers.IO) { store.queue.enqueueApk(f, space.id) }
-            onStarted()
+            if (f == null) {
+                SpaceLog.e("install_failed", uri.toString(), space.id, "could not read picked APK", RuntimeException("copyApk returned null"))
+                withContext(Dispatchers.Main) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show() }
+                return@launch
+            }
+            store.queue.enqueueApk(f, space.id)
         }
     }
 
@@ -170,14 +178,17 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
             Button(
                 onClick = {
                     val todo = picked.toList()
+                    if (todo.isEmpty()) return@Button
                     val labels = installed.orEmpty().associate { it.packageName to it.label }
+                    // Enqueue placeholder jobs synchronously so the progress sheet always shows a ring for
+                    // every tap, then fill icons on the durable app scope. Doing the whole thing on the
+                    // sheet's rememberCoroutineScope() meant a quick dismiss cancelled it: tap, nothing added.
+                    store.queue.enqueueInstalled(todo.map { pkg -> Triple(pkg, labels[pkg] ?: pkg, null as Bitmap?) }, space.id)
+                    onStarted()
                     onDismiss()
-                    scope.launch {
-                        val items = withContext(Dispatchers.IO) {
-                            todo.map { pkg -> Triple(pkg, labels[pkg] ?: pkg, graph.apps.iconBitmap(pkg, 144)) }
-                        }
-                        store.queue.enqueueInstalled(items, space.id)
-                        onStarted()
+                    graph.scope.launch {
+                        val icons = withContext(Dispatchers.IO) { todo.associateWith { pkg -> graph.apps.iconBitmap(pkg, 144) } }
+                        store.queue.setIcons(space.id, icons)
                     }
                 },
                 enabled = picked.isNotEmpty(),

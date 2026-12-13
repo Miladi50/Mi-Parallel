@@ -49,10 +49,24 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
 
     val running: Boolean get() = _jobs.value.any { !it.stage.finished }
 
+    @Synchronized
     fun enqueueInstalled(items: List<Triple<String, String, Bitmap?>>, userId: Int) {
-        val fresh = items.map { (pkg, label, icon) -> AddJob(nextId++, pkg, label, icon, userId) }
+        if (items.isEmpty()) return
+        // Skip packages that already have an unfinished job in this space, so a double-tap can't queue the
+        // same install twice, but never silently drop everything.
+        val inFlight = _jobs.value.filter { it.userId == userId && !it.stage.finished }.map { it.packageName }.toSet()
+        val fresh = items.filter { (pkg, _, _) -> pkg !in inFlight }
+            .map { (pkg, label, icon) -> AddJob(nextId++, pkg, label, icon, userId) }
+        if (fresh.isEmpty()) return
         _jobs.update { old -> old + fresh }
+        // Log every accepted tap, so a tap that produces no visible icon can still be traced in the Logs screen.
+        fresh.forEach { j -> SpaceLog.i("add_queue", j.packageName, userId, "queued from picker") }
         kick()
+    }
+
+    /** Fills in icons once they have been decoded off the UI path (the jobs are queued without them). */
+    fun setIcons(userId: Int, icons: Map<String, Bitmap?>) = _jobs.update { list ->
+        list.map { j -> if (j.userId == userId && j.icon == null && icons[j.packageName] != null) j.copy(icon = icons[j.packageName]) else j }
     }
 
     fun enqueueApk(apk: File, userId: Int) {
@@ -81,12 +95,20 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
 
     private fun set(id: Long, f: (AddJob) -> AddJob) = _jobs.update { list -> list.map { if (it.id == id) f(it) else it } }
 
+    @Synchronized
     private fun kick() {
         if (worker?.isActive == true) return
         worker = scope.launch(Dispatchers.IO) {
             while (true) {
                 val job = _jobs.value.firstOrNull { it.stage == AddStage.WAITING } ?: break
-                run(job)
+                // One job must never take the whole queue down: an unexpected throw used to kill the
+                // worker, leaving every later tap stuck at WAITING with no ring and no error.
+                try {
+                    run(job)
+                } catch (t: Throwable) {
+                    SpaceLog.e("install_failed", job.packageName, job.userId, "add crashed: " + (t.message ?: t.javaClass.name), t)
+                    set(job.id) { it.copy(stage = AddStage.FAILED, error = t.message ?: t.javaClass.simpleName, finishedAt = System.currentTimeMillis()) }
+                }
             }
             store.refresh()
         }
@@ -106,6 +128,9 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
         val result = if (job.apk != null) store.addApkFile(job.apk, job.userId) else store.addInstalled(job.packageName, job.userId, job.label)
         follower.cancel()
         if (job.apk != null) runCatching { job.apk.delete() }
+        if (result is AddResult.Failed) {
+            SpaceLog.e("install_failed", job.packageName, job.userId, result.message, RuntimeException(result.message))
+        }
         set(job.id) {
             when (result) {
                 is AddResult.Ok -> it.copy(stage = AddStage.DONE, finishedAt = System.currentTimeMillis(), packageName = result.packageName.takeIf { p -> p.contains('.') } ?: it.packageName)
