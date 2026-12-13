@@ -118,6 +118,23 @@ public class MainActivity extends Activity {
             return "MP_MOUNTS_HITS=" + hits;
         });
         check("installer", () -> "MP_INSTALLER=" + getPackageManager().getInstallerPackageName(getPackageName()));
+        // 1.5: what device does the guest think it runs on, and does its data survive / disappear as it should?
+        check("device", () -> "MP_MODEL=" + android.os.Build.MODEL + " MP_MANUFACTURER=" + android.os.Build.MANUFACTURER
+                + " MP_FINGERPRINT=" + android.os.Build.FINGERPRINT);
+        check("mark", () -> {
+            java.io.File mark = new java.io.File(getFilesDir(), "mp_mark");
+            boolean existed = mark.isFile();
+            if (!existed) {
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(mark)) { o.write("mark".getBytes()); }
+            }
+            java.io.File db = getDatabasePath("mp_mark.db");
+            if (db.getParentFile() != null) db.getParentFile().mkdirs();
+            if (!db.isFile()) {
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(db)) { o.write("db".getBytes()); }
+            }
+            getSharedPreferences("mp_mark", MODE_PRIVATE).edit().putBoolean("seen", true).apply();
+            return "MP_MARK=" + (existed ? "kept" : "fresh");
+        });
         check("cmdline", () -> {
             byte[] b = new byte[256];
             int n;

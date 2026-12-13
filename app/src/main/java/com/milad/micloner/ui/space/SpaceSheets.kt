@@ -76,6 +76,7 @@ import com.milad.micloner.space.SpaceApp
 import com.milad.micloner.space.SpaceEngine
 import com.milad.micloner.space.SpaceInfo
 import com.milad.micloner.space.SpaceStore
+import com.milad.micloner.space.DeviceCatalog
 import com.milad.micloner.ui.LocalGraph
 import com.milad.micloner.ui.components.AppIcon
 import kotlinx.coroutines.Dispatchers
@@ -207,7 +208,7 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
 /** Long-press on an app in the space. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit) {
+fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit, onSelectMode: () -> Unit = {}) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -257,14 +258,15 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
             }
             OptionRow(R.drawable.ms_public, stringResource(R.string.space_device_profile),
-                store.deviceProfileChoices().firstOrNull { it.first == deviceProfile }?.second
-                    ?.takeIf { deviceProfile != "off" } ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
+                store.profileNameOf(deviceProfile) ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
             OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_location),
                 app.fakeLocation?.let { "%.5f, %.5f".format(java.util.Locale.US, it.first, it.second) } ?: stringResource(R.string.space_fake_location_off)) { location = true }
             OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_stop), stringResource(R.string.space_stop_sub)) {
                 scope.launch { store.stop(app) }; Toast.makeText(context, R.string.space_stopped, Toast.LENGTH_SHORT).show(); onDismiss()
             }
             OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear), stringResource(R.string.space_clear_sub)) { confirm = "clear" }
+            OptionRow(R.drawable.ms_restart_alt, stringResource(R.string.space_reset), stringResource(R.string.space_reset_sub), danger = true) { confirm = "reset" }
+            OptionRow(R.drawable.ms_checklist, stringResource(R.string.space_select_more), stringResource(R.string.space_select_count, 1)) { onDismiss(); onSelectMode() }
             OptionRow(R.drawable.ms_description, stringResource(R.string.logs_view), stringResource(R.string.space_logs_sub)) { onViewLog() }
             OptionRow(R.drawable.ms_delete, stringResource(R.string.space_remove), stringResource(R.string.space_remove_sub), danger = true) { confirm = "remove" }
         }
@@ -274,33 +276,16 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
         rename = false; scope.launch { store.rename(app, n.takeIf { it != app.label }) }; onDismiss()
     }
     if (profilePicker) {
-        val choices = store.deviceProfileChoices()
-        AlertDialog(
-            onDismissRequest = { profilePicker = false },
-            title = { Text(stringResource(R.string.space_device_profile)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.space_device_profile_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    choices.forEach { (id, name) ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
-                                deviceProfile = id; profilePicker = false
-                                scope.launch { store.setDeviceProfile(app, id) }
-                                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
-                            }.padding(vertical = 12.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(if (id == deviceProfile) R.drawable.ms_check else R.drawable.ms_public), null,
-                                tint = if (id == deviceProfile) c.primary else c.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(14.dp))
-                            Text(if (id == "off") stringResource(R.string.space_device_profile_off) else name,
-                                color = if (id == deviceProfile) c.primary else c.onSurface)
-                        }
-                    }
-                }
+        DevicePickerSheet(
+            current = deviceProfile,
+            onDismiss = { profilePicker = false },
+            onPick = { model ->
+                profilePicker = false
+                val id = model?.let { DeviceCatalog.spec(app.packageName, it) } ?: "off"
+                deviceProfile = id
+                store.launchDetached { store.setDeviceProfile(app, id) }
+                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
             },
-            confirmButton = { TextButton(onClick = { profilePicker = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (location) LocationDialog(app.fakeLocation, onDismiss = { location = false }) { ll ->
@@ -309,14 +294,41 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     confirm?.let { what ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(stringResource(if (what == "clear") R.string.space_clear else R.string.space_remove)) },
-            text = { Text(stringResource(if (what == "clear") R.string.space_clear_confirm else R.string.space_remove_confirm, app.title)) },
+            title = {
+                Text(when (what) {
+                    "clear" -> stringResource(R.string.space_clear)
+                    "reset" -> stringResource(R.string.space_reset_title, app.title)
+                    else -> stringResource(R.string.space_remove)
+                })
+            },
+            text = {
+                Text(when (what) {
+                    "clear" -> stringResource(R.string.space_clear_confirm, app.title)
+                    "reset" -> stringResource(R.string.space_reset_body)
+                    else -> stringResource(R.string.space_remove_confirm, app.title)
+                })
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    scope.launch { if (what == "clear") store.clearData(app) else store.remove(app) }
+                    scope.launch {
+                        when (what) {
+                            "clear" -> store.clearData(app)
+                            "reset" -> store.launchDetached {
+                                store.resetToFactory(app)
+                                Toast.makeText(context.applicationContext, context.getString(R.string.space_reset_done, app.title), Toast.LENGTH_LONG).show()
+                            }
+                            else -> store.remove(app)
+                        }
+                    }
                     onDismiss()
-                }) { Text(stringResource(if (what == "clear") R.string.space_clear else R.string.space_remove), color = c.error) }
+                }) {
+                    Text(when (what) {
+                        "clear" -> stringResource(R.string.space_clear)
+                        "reset" -> stringResource(R.string.space_reset_go)
+                        else -> stringResource(R.string.space_remove)
+                    }, color = c.error)
+                }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel)) } },
         )
@@ -402,6 +414,7 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    var confirmClearAll by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences(SpaceEngine.PREFS, android.content.Context.MODE_PRIVATE) }
     var rename by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -455,8 +468,38 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             }
             Text(stringResource(R.string.space_restart_note), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            // 1.5: lock every app in this space behind the PIN in one go.
+            OptionRow(R.drawable.ms_lock, stringResource(R.string.space_lock_all), stringResource(R.string.space_lock_all_sub)) {
+                scope.launch {
+                    val apps = store.apps.value?.get(space.id).orEmpty()
+                    val n = store.lockAll(apps)
+                    Toast.makeText(context, context.getString(R.string.space_lock_all_done, n), Toast.LENGTH_SHORT).show()
+                }
+            }
+            // 1.5: empty every app in this space in one go, without removing any of them.
+            OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear_all), stringResource(R.string.space_group_clear_body), danger = true) { confirmClearAll = true }
             OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
         }
+    }
+    if (confirmClearAll) {
+        val apps = store.apps.collectAsState().value?.get(space.id).orEmpty()
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            icon = { Icon(painterResource(R.drawable.ms_cleaning_services), null, tint = c.error) },
+            title = { Text(stringResource(R.string.space_group_clear_title, apps.size)) },
+            text = { Text(stringResource(R.string.space_group_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearAll = false
+                    store.launchDetached {
+                        val n = store.clearAll(apps)
+                        Toast.makeText(context.applicationContext, context.getString(R.string.space_group_cleared, n), Toast.LENGTH_SHORT).show()
+                    }
+                    onDismiss()
+                }) { Text(stringResource(R.string.space_group_clear), color = c.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearAll = false }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     if (rename) NameDialog(stringResource(R.string.space_rename_space), spaceTitle(space), onDismiss = { rename = false }) { n ->
         rename = false; scope.launch { store.renameSpace(space.id, n) }

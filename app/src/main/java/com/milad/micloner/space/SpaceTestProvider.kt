@@ -48,6 +48,45 @@ class SpaceTestProvider : ContentProvider() {
                     out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
                     (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
                 }
+                "profile" -> {
+                    // adb hook: set the per-app device profile from the ported catalogue, by model name.
+                    val pkg = arg ?: error("package missing")
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val app = store.find(pkg, user) ?: error("not in space")
+                    val wanted = extras?.getString("model")
+                    if (wanted.isNullOrBlank() || wanted == "off") {
+                        kotlinx.coroutines.runBlocking { store.setDeviceProfile(app, "off") }
+                        out.putString("result", "profile off")
+                    } else {
+                        DeviceCatalog.load(ctx)
+                        val m = DeviceCatalog.search(wanted).firstOrNull() ?: error("no model matching $wanted")
+                        kotlinx.coroutines.runBlocking { store.setDeviceModel(app, m) }
+                        out.putString("result", "profile ${m.brand} ${m.name} (${m.model}) -> ${store.deviceProfileName(pkg)}")
+                    }
+                }
+                "reset" -> {
+                    // adb hook: "reset to factory" for one cloned app, the same call the sheet's button makes.
+                    val pkg = arg ?: error("package missing")
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val app = store.find(pkg, user) ?: error("not in space")
+                    val ok = kotlinx.coroutines.runBlocking { store.resetToFactory(app) }
+                    out.putString("result", "reset=$ok files=" + dataFileCount(pkg, user))
+                }
+                "datafiles" -> out.putString("result", "files=" + dataFileCount(arg ?: error("package missing"), user))
+                "group" -> {
+                    // adb hook: the grid's selection-mode actions. arg = comma separated packages.
+                    val pkgs = (arg ?: error("packages missing")).split(',').filter { it.isNotBlank() }
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val apps = pkgs.mapNotNull { store.find(it, user) }
+                    val n = kotlinx.coroutines.runBlocking {
+                        when (extras?.getString("action")) {
+                            "stop" -> store.stopAll(apps)
+                            "clear" -> store.clearAll(apps)
+                            else -> store.removeAll(apps)
+                        }
+                    }
+                    out.putString("result", "touched=$n of ${pkgs.size}")
+                }
                 "onboarded" -> {
                     // adb hook for the CI UI test: mark the welcome card as seen, so the grid (and its Add
                     // tile) is what the space screen shows.
@@ -141,6 +180,11 @@ class SpaceTestProvider : ContentProvider() {
         }
         return out
     }
+
+    /** How many files the guest's own data directory holds inside the space (0 = factory fresh). */
+    private fun dataFileCount(pkg: String, user: Int): Int = runCatching {
+        top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(pkg, user).walkTopDown().count { it.isFile }
+    }.getOrDefault(-1)
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         enforceShell()

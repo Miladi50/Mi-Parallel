@@ -91,4 +91,36 @@
         <item quantity="one">Add %1$d app</item>
         <item quantity="other">Add %1$d apps</item>
     </plurals>
+    <string name="space_select">Select</string>
+    <string name="space_select_count">%1$d selected</string>
+    <string name="space_select_all">Select all</string>
+    <string name="space_select_clear">Clear selection</string>
+    <string name="space_select_more">Select more apps</string>
+    <string name="space_group_remove">Remove</string>
+    <string name="space_group_stop">Force stop</string>
+    <string name="space_group_clear">Clear data</string>
+    <string name="space_group_remove_title">Remove %1$d apps?</string>
+    <string name="space_group_remove_body">They leave this space with all of their data. The apps on your phone are not touched.</string>
+    <string name="space_group_clear_title">Clear data of %1$d apps?</string>
+    <string name="space_group_clear_body">Each one starts empty again, as if it had just been added.</string>
+    <string name="space_group_stopped">Stopped %1$d apps</string>
+    <string name="space_group_cleared">Cleared %1$d apps</string>
+    <string name="space_reset">Reset to factory</string>
+    <string name="space_reset_sub">Like a fresh install: data and sign-ins erased</string>
+    <string name="space_reset_title">Reset %1$s?</string>
+    <string name="space_reset_body">Everything this copy holds goes: files, caches, databases, settings and any account signed in inside the space. The next launch is a first launch. The app on your phone is not touched.</string>
+    <string name="space_reset_go">Reset</string>
+    <string name="space_reset_done">%1$s is factory fresh</string>
+    <string name="space_clear_all">Clear data of every app</string>
+    <string name="space_device_pick">Choose the device to report</string>
+    <string name="space_device_real">Real device</string>
+    <string name="space_device_real_sub">Report this phone, unchanged</string>
+    <string name="space_device_search">Search brand or model</string>
+    <string name="space_device_count">%1$d models</string>
+    <string name="space_device_loading">Loading devices…</string>
+    <string name="space_device_none">Nothing matches that</string>
+    <string name="space_device_note">Only the hardware identity changes: the Android version stays the one this phone runs, so the two never contradict each other.</string>
+    <string name="space_lock_all">Lock every app in this space</string>
+    <string name="space_lock_all_sub">Each one asks for your Mi Parallel PIN before it opens</string>
+    <string name="space_lock_all_done">%1$d apps locked</string>
 </resources>

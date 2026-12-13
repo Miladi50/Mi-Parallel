@@ -1176,6 +1176,30 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         return false;
     }
 
+    /**
+     * Mi Parallel 1.5 — "reset to factory": drop every account inside the space that belongs to this package's
+     * own authenticator, so a reset clone starts logged out exactly as a fresh install would. Accounts owned by
+     * other guests are untouched.
+     */
+    public int removeAccountsForPackage(String packageName, int userId) {
+        if (packageName == null) return 0;
+        BUserAccounts accounts = getUserAccounts(userId);
+        java.util.List<Account> doomed = new ArrayList<>();
+        synchronized (accounts.lock) {
+            for (BAccount account : accounts.accounts) {
+                AuthenticatorInfo info = mAuthenticatorCache.authenticators.get(account.account.type);
+                boolean mine = info != null && info.serviceInfo != null && info.serviceInfo.packageName != null
+                        && info.serviceInfo.packageName.equals(packageName);
+                if (mine || account.visibility.containsKey(packageName)) doomed.add(account.account);
+            }
+        }
+        int removed = 0;
+        for (Account a : doomed) {
+            if (removeAccountInternal(accounts, a)) removed++;
+        }
+        return removed;
+    }
+
     private boolean removeAccountInternal(BUserAccounts accounts, Account account) {
         synchronized (accounts.lock) {
             boolean del = accounts.delAccount(account);

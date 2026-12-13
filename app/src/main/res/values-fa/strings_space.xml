@@ -91,4 +91,36 @@
         <item quantity="one">افزودن %1$d برنامه</item>
         <item quantity="other">افزودن %1$d برنامه</item>
     </plurals>
+    <string name="space_select">انتخاب</string>
+    <string name="space_select_count">%1$d مورد انتخاب شد</string>
+    <string name="space_select_all">انتخاب همه</string>
+    <string name="space_select_clear">لغو انتخاب</string>
+    <string name="space_select_more">انتخاب چند برنامه</string>
+    <string name="space_group_remove">حذف</string>
+    <string name="space_group_stop">توقف اجباری</string>
+    <string name="space_group_clear">پاک کردن داده‌ها</string>
+    <string name="space_group_remove_title">%1$d برنامه حذف شود؟</string>
+    <string name="space_group_remove_body">این برنامه‌ها با همهٔ داده‌هایشان از این فضا حذف می‌شوند. نسخهٔ نصب‌شده روی گوشی دست‌نخورده می‌ماند.</string>
+    <string name="space_group_clear_title">داده‌های %1$d برنامه پاک شود؟</string>
+    <string name="space_group_clear_body">هر کدام دوباره خالی می‌شوند، مثل لحظه‌ای که تازه اضافه شده بودند.</string>
+    <string name="space_group_stopped">%1$d برنامه متوقف شد</string>
+    <string name="space_group_cleared">داده‌های %1$d برنامه پاک شد</string>
+    <string name="space_reset">بازگشت به حالت کارخانه</string>
+    <string name="space_reset_sub">مثل نصب تازه: داده‌ها و حساب‌ها پاک می‌شوند</string>
+    <string name="space_reset_title">%1$s به حالت اولیه برگردد؟</string>
+    <string name="space_reset_body">هر چه این نسخه دارد پاک می‌شود: فایل‌ها، کش، پایگاه‌های داده، تنظیمات و هر حسابی که داخل فضا وارد شده است. اجرای بعدی مثل اولین اجراست. نسخهٔ نصب‌شده روی گوشی دست‌نخورده می‌ماند.</string>
+    <string name="space_reset_go">بازنشانی</string>
+    <string name="space_reset_done">%1$s مثل روز اول شد</string>
+    <string name="space_clear_all">پاک کردن داده‌های همهٔ برنامه‌ها</string>
+    <string name="space_device_pick">دستگاهی که گزارش می‌شود</string>
+    <string name="space_device_real">دستگاه واقعی</string>
+    <string name="space_device_real_sub">همین گوشی، بدون تغییر</string>
+    <string name="space_device_search">جست‌وجوی برند یا مدل</string>
+    <string name="space_device_count">%1$d مدل</string>
+    <string name="space_device_loading">در حال بارگذاری دستگاه‌ها…</string>
+    <string name="space_device_none">چیزی پیدا نشد</string>
+    <string name="space_device_note">فقط هویت سخت‌افزار عوض می‌شود؛ نسخهٔ اندروید همان نسخهٔ واقعی گوشی می‌ماند تا این دو با هم تناقض پیدا نکنند.</string>
+    <string name="space_lock_all">قفل کردن همهٔ برنامه‌های این فضا</string>
+    <string name="space_lock_all_sub">هر کدام پیش از باز شدن پین می‌پارالل را می‌پرسند</string>
+    <string name="space_lock_all_done">%1$d برنامه قفل شد</string>
 </resources>

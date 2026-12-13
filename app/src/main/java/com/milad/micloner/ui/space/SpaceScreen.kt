@@ -168,6 +168,12 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     var spaceSettings by remember { mutableStateOf(false) }
     var newSpace by remember { mutableStateOf(false) }
     var onboarding by remember { mutableStateOf(!store.onboardingDone) }
+    // 1.5: selection mode on the grid — group remove / force stop / clear data.
+    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selecting by remember { mutableStateOf(false) }
+    var groupConfirm by remember { mutableStateOf<String?>(null) }
+    val selectedApps = apps.filter { it.key in selection }
+    fun exitSelect() { selecting = false; selection = emptySet() }
 
     LaunchedEffect(Unit) { store.refresh() }
     // When every add finished fine, the rings already showed it on the icons: drop the summary card after a moment.
@@ -193,7 +199,13 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                SpaceHeader(space, apps.size, onSettings = { spaceSettings = true })
+                SpaceHeader(
+                    space, apps.size,
+                    onSettings = { spaceSettings = true },
+                    selecting = selecting,
+                    onToggleSelect = { if (selecting) exitSelect() else selecting = true },
+                    canSelect = apps.isNotEmpty(),
+                )
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
                 SpaceChips(spaces, selected, onSelect = { selected = it; store.selectedSpace = it }, onNew = { newSpace = true }, enabled = store.available)
@@ -241,11 +253,20 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                         ringState = rs,
                         ringProgress = rp,
                         modifier = Modifier.animateItem(),
+                        selectable = selecting,
+                        selected = app.key in selection,
                         onClick = {
-                            if (l != null && l.failed) launchError = app
+                            if (selecting) {
+                                selection = if (app.key in selection) selection - app.key else selection + app.key
+                            } else if (l != null && l.failed) launchError = app
                             else if (l == null) launchInSpace(context, store, app)
                         },
-                        onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); optionsFor = app },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            // long-press is the usual way into selection mode; it still opens the options
+                            // sheet when nothing is selected yet, which is what it has always done.
+                            if (selecting) selection = selection + app.key else optionsFor = app
+                        },
                     )
                 }
                 // apps still being added (or that failed) get a tile of their own with the ring around the icon
@@ -275,9 +296,58 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                 }
             }
         }
+        // 1.5: the selection bar floats over the grid while selection mode is on.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance()),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
+        ) {
+            SelectionBar(
+                count = selection.size,
+                onAll = { selection = apps.map { it.key }.toSet() },
+                onNone = { selection = emptySet() },
+                onStop = {
+                    val targets = selectedApps
+                    scope.launch {
+                        val n = store.stopAll(targets)
+                        Toast.makeText(context, context.getString(R.string.space_group_stopped, n), Toast.LENGTH_SHORT).show()
+                        exitSelect()
+                    }
+                },
+                onClear = { groupConfirm = "clear" },
+                onRemove = { groupConfirm = "remove" },
+                onClose = { exitSelect() },
+            )
+        }
     }
 
     if (adding) AddAppsSheet(store, space, onDismiss = { adding = false }, onStarted = {})
+    groupConfirm?.let { what ->
+        val n = selection.size
+        val targets = selectedApps
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { groupConfirm = null },
+            icon = { Icon(painterResource(if (what == "remove") R.drawable.ms_delete else R.drawable.ms_cleaning_services), null, tint = c.error) },
+            title = { Text(stringResource(if (what == "remove") R.string.space_group_remove_title else R.string.space_group_clear_title, n)) },
+            text = { Text(stringResource(if (what == "remove") R.string.space_group_remove_body else R.string.space_group_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    groupConfirm = null
+                    scope.launch {
+                        if (what == "remove") {
+                            store.removeAll(targets)
+                        } else {
+                            val done = store.clearAll(targets)
+                            Toast.makeText(context, context.getString(R.string.space_group_cleared, done), Toast.LENGTH_SHORT).show()
+                        }
+                        exitSelect()
+                    }
+                }) { Text(stringResource(if (what == "remove") R.string.space_group_remove else R.string.space_group_clear), color = c.error) }
+            },
+            dismissButton = { TextButton(onClick = { groupConfirm = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     launchError?.let { app ->
         val l = launching[com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)]
         androidx.compose.material3.AlertDialog(
@@ -314,7 +384,12 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
         )
     }
     optionsFor?.let { app ->
-        AppOptionsSheet(store, app, spaces, onDismiss = { optionsFor = null }, onViewLog = { optionsFor = null; onViewLog(app.packageName) })
+        AppOptionsSheet(
+            store, app, spaces,
+            onDismiss = { optionsFor = null },
+            onViewLog = { optionsFor = null; onViewLog(app.packageName) },
+            onSelectMode = { optionsFor = null; selecting = true; selection = setOf(app.key) },
+        )
     }
     if (spaceSettings) SpaceSettingsSheet(store, space, onDismiss = { spaceSettings = false })
     if (newSpace) NameDialog(
@@ -326,7 +401,14 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
 }
 
 @Composable
-private fun SpaceHeader(space: SpaceInfo, count: Int, onSettings: () -> Unit) {
+private fun SpaceHeader(
+    space: SpaceInfo,
+    count: Int,
+    onSettings: () -> Unit,
+    selecting: Boolean = false,
+    canSelect: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(spaceColor(space.color).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -339,6 +421,15 @@ private fun SpaceHeader(space: SpaceInfo, count: Int, onSettings: () -> Unit) {
                 "${spaceTitle(space)} · " + androidx.compose.ui.res.pluralStringResource(R.plurals.space_app_count, count, count),
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (canSelect) {
+            IconButton(onClick = onToggleSelect) {
+                Icon(
+                    painterResource(if (selecting) R.drawable.ms_close else R.drawable.ms_checklist),
+                    stringResource(R.string.space_select),
+                    tint = if (selecting) c.primary else c.onSurfaceVariant,
+                )
+            }
         }
         IconButton(onClick = onSettings) { Icon(painterResource(R.drawable.ms_tune), stringResource(R.string.space_settings), tint = c.onSurfaceVariant) }
     }
@@ -379,7 +470,7 @@ private fun SpaceChips(spaces: List<SpaceInfo>, selected: Int, onSelect: (Int) -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProgress: Float, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProgress: Float, modifier: Modifier, selectable: Boolean = false, selected: Boolean = false, onClick: () -> Unit, onLongClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val enter = remember { Animatable(0.8f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
@@ -387,17 +478,32 @@ private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProg
         modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 8.dp)
-            .graphicsLayer { scaleX = enter.value; scaleY = enter.value; alpha = if (app.hidden) 0.5f else 1f },
+            .graphicsLayer {
+                val s = enter.value * (if (selectable && selected) 0.92f else 1f)
+                scaleX = s; scaleY = s
+                alpha = when {
+                    app.hidden -> 0.5f
+                    selectable && !selected -> 0.65f
+                    else -> 1f
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RingedIcon(app.icon, ringState, ringProgress, badge = {
-            // space badge: a small ring in the space colour (the "parallel" mark)
+            // in selection mode the badge becomes the tick, so the icon never grows a second marker
             Box(
                 Modifier.offset(x = (-2).dp, y = (-2).dp).size(20.dp).clip(CircleShape)
-                    .background(c.surface).padding(2.dp).clip(CircleShape).background(ring),
+                    .background(c.surface).padding(2.dp).clip(CircleShape)
+                    .background(if (selectable && selected) c.primary else if (selectable) c.surfaceVariant else ring),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(painterResource(if (app.locked) R.drawable.ms_lock else R.drawable.ms_layers), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                val glyph = when {
+                    selectable && selected -> R.drawable.ms_check
+                    selectable -> R.drawable.ms_checklist
+                    app.locked -> R.drawable.ms_lock
+                    else -> R.drawable.ms_layers
+                }
+                Icon(painterResource(glyph), null, tint = if (selectable && !selected) c.onSurfaceVariant else Color.White, modifier = Modifier.size(11.dp))
             }
         })
         Spacer(Modifier.height(6.dp))
@@ -546,5 +652,60 @@ private fun QueueCard(jobs: List<com.milad.micloner.space.AddJob>, onClick: () -
                 androidx.compose.material3.LinearWavyProgressIndicator(progress = { overall }, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
+}
+
+
+/** The bar that appears while apps are selected on the grid: how many, and what can be done to all of them. */
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onAll: () -> Unit,
+    onNone: () -> Unit,
+    onStop: () -> Unit,
+    onClear: () -> Unit,
+    onRemove: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = c.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ms_close), stringResource(R.string.cancel), tint = c.onSurfaceVariant) }
+                Text(
+                    stringResource(R.string.space_select_count, count),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.onSurface,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                TextButton(onClick = if (count == 0) onAll else onNone) {
+                    Text(stringResource(if (count == 0) R.string.space_select_all else R.string.space_select_clear))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BarAction(R.drawable.ms_power_settings_new, R.string.space_group_stop, Modifier.weight(1f), count > 0, onStop)
+                BarAction(R.drawable.ms_cleaning_services, R.string.space_group_clear, Modifier.weight(1f), count > 0, onClear)
+                BarAction(R.drawable.ms_delete, R.string.space_group_remove, Modifier.weight(1f), count > 0, onRemove, danger = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarAction(icon: Int, label: Int, modifier: Modifier, enabled: Boolean, onClick: () -> Unit, danger: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    val tint = if (!enabled) c.onSurfaceVariant.copy(alpha = 0.4f) else if (danger) c.error else c.onSurface
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(painterResource(icon), null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
     }
 }

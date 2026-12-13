@@ -111,6 +111,12 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     // ---- loading ----------------------------------------------------------------------------------------------
 
+    /**
+     * Runs work that must outlive the sheet that started it (a sheet's own scope is cancelled the moment it is
+     * dismissed, which would drop the result toast of a reset or a batch clear).
+     */
+    fun launchDetached(block: suspend () -> Unit) { scope.launch(Dispatchers.Main) { block() } }
+
     fun refreshAsync() { scope.launch(Dispatchers.IO) { refresh() } }
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
@@ -226,6 +232,47 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         refresh()
     }
 
+    /**
+     * Reset one cloned app to how it was the moment it was added: data, caches, databases, shared prefs and any
+     * account signed in inside the space. The APK stays installed and the user's own settings for it (name,
+     * lock, hidden, device profile) are kept, so the next launch is a first launch.
+     */
+    suspend fun resetToFactory(app: SpaceApp): Boolean = withContext(Dispatchers.IO) {
+        val ok = runCatching { BlackBoxCore.get().resetPackage(app.packageName, app.userId) }.isSuccess
+        refresh()
+        ok
+    }
+
+    /** Locks every app in one space behind the Mi Parallel PIN. Returns how many were newly locked. */
+    suspend fun lockAll(apps: List<SpaceApp>): Int = withContext(Dispatchers.IO) {
+        var n = 0
+        for (app in apps) if (!app.locked) { editApp(app.userId, app.packageName) { it.put("locked", true) }; n++ }
+        refresh()
+        n
+    }
+
+    /** Group actions from the grid's selection mode. Each returns how many apps it touched. */
+    suspend fun stopAll(apps: List<SpaceApp>): Int = withContext(Dispatchers.IO) {
+        apps.count { runCatching { BlackBoxCore.get().stopPackage(it.packageName, it.userId) }.isSuccess }
+    }
+
+    suspend fun clearAll(apps: List<SpaceApp>): Int = withContext(Dispatchers.IO) {
+        val n = apps.count { runCatching { BlackBoxCore.get().clearPackage(it.packageName, it.userId) }.isSuccess }
+        refresh()
+        n
+    }
+
+    suspend fun removeAll(apps: List<SpaceApp>): Int = withContext(Dispatchers.IO) {
+        var n = 0
+        for (app in apps) {
+            runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }.onSuccess { n++ }
+            removeShortcut(app)
+            val m = meta(); m.remove("a${app.key}"); saveMeta(m)
+        }
+        refresh()
+        n
+    }
+
     suspend fun rename(app: SpaceApp, label: String?) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("label", label ?: "") }; refresh() }
     suspend fun setLocked(app: SpaceApp, locked: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("locked", locked) }; refresh() }
     suspend fun setHidden(app: SpaceApp, hidden: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("hidden", hidden) }; refresh() }
@@ -248,11 +295,18 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     fun deviceProfile(pkg: String): String =
         runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.get(pkg) }.getOrDefault("off")
 
-    /** id -> display name, with "off" first. */
-    fun deviceProfileChoices(): List<Pair<String, String>> =
-        listOf("off" to "off") + runCatching {
-            top.niunaijun.blackbox.core.env.DeviceProfile.presets().map { (id, v) -> id to v[0] }
-        }.getOrDefault(emptyList())
+    /** The name to show for the profile an app currently has ("off" = the real device). */
+    fun deviceProfileName(pkg: String): String? = profileNameOf(deviceProfile(pkg))
+
+    fun profileNameOf(id: String): String? {
+        if (id == "off") return null
+        return DeviceCatalog.displayOf(id)
+            ?: runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.displayName(id) }.getOrNull()
+    }
+
+    /** Picks one of the catalogue's devices for an app (applies on next launch). */
+    suspend fun setDeviceModel(app: SpaceApp, model: DeviceCatalog.Model) =
+        setDeviceProfile(app, DeviceCatalog.spec(app.packageName, model))
 
     suspend fun setDeviceProfile(app: SpaceApp, profileId: String) = withContext(Dispatchers.IO) {
         runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.set(app.packageName, profileId) }

@@ -215,6 +215,63 @@ case "$(call jobs)" in *FAILED*) ADDQ_OK=0;; esac
 case "$(call list)" in *"$UI_PKG"*) ;; *) ADDQ_OK=0;; esac
 log "RESULT repeated Add taps all resolve and install: $([ "$ADDQ_OK" = 1 ] && echo PASS || echo FAIL)"
 
+# ---- 1.5: the new per-app features, each proved by the guest itself.
+# (a) device profile: pick a model from the ported catalogue and require the guest to report that model.
+# (b) reset to factory: the guest writes a file, a database and a shared pref on every launch; after a reset
+#     its data directory must be empty and the next launch must report MP_MARK=fresh.
+# (c) selection-mode group actions: stop, clear and remove several apps at once.
+PROFILE_OK=0
+RESET_OK=0
+GROUP_OK=0
+relaunch_guest() {
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" > /dev/null 2>&1; sleep 2
+  call launch --arg "$GUEST" > /dev/null
+  for t in $(seq 1 25); do
+    case "$(call state --arg "$GUEST")" in *activity_resumed*|*crashed*|*failed*) break;; esac
+    sleep 1
+  done
+  sleep 3
+}
+
+log "== device profile from the catalogue"
+adb logcat -c || true
+# a one-word model code keeps the value intact through adb's shell; it is the Galaxy S23 in the catalogue
+log "profile: $(call profile --arg "$GUEST" --extra model:s:SM-S911B)"
+relaunch_guest
+REP3="$(guest_report)"
+log "guest report (profile on): $REP3"
+case "$REP3" in *MP_MODEL=SM-S911B*) PROFILE_OK=1;; esac
+case "$REP3" in *MP_MANUFACTURER=samsung*) ;; *) PROFILE_OK=0;; esac
+log "RESULT guest reports the chosen device: $([ "$PROFILE_OK" = 1 ] && echo PASS || echo FAIL)"
+log "profile off: $(call profile --arg "$GUEST" --extra model:s:off)"
+
+log "== reset to factory"
+relaunch_guest   # make sure the guest has written its files
+log "data files before reset: $(call datafiles --arg "$GUEST")"
+log "reset: $(call reset --arg "$GUEST")"
+AFTER="$(call datafiles --arg "$GUEST")"
+log "data files after reset: $AFTER"
+adb logcat -c || true
+relaunch_guest
+REP4="$(guest_report)"
+log "guest report (after reset): $REP4"
+case "$AFTER" in *files=0*) RESET_OK=1;; esac
+case "$REP4" in *MP_MARK=fresh*) ;; *) RESET_OK=0;; esac
+case "$(call state --arg "$GUEST")" in *activity_resumed*) ;; *) RESET_OK=0;; esac
+log "RESULT reset to factory empties the clone and it still runs: $([ "$RESET_OK" = 1 ] && echo PASS || echo FAIL)"
+
+log "== selection-mode group actions"
+log "group stop: $(call group --arg "$UI_PKG,org.billthefarmer.editor" --extra action:s:stop)"
+log "group clear: $(call group --arg "$UI_PKG,org.billthefarmer.editor" --extra action:s:clear)"
+log "group remove: $(call group --arg "$UI_PKG,org.billthefarmer.editor" --extra action:s:remove)"
+GL="$(call list)"
+log "space apps after group remove: $GL"
+case "$GL" in
+  *"$UI_PKG"*|*org.billthefarmer.editor*) GROUP_OK=0; log "RESULT group remove: FAIL (apps still in the space)";;
+  *) GROUP_OK=1; log "RESULT group remove: PASS";;
+esac
+
 # ---- 1.4 DIAGNOSTIC (non-gating): 724 / ir.sep.sesoot, DexProtector-packed. Add it to the space on x86_64
 # and capture the EXACT native cause of the JNI_OnLoad failure (or prove it launches). Run twice: with the
 # bypass off (the default) and with it on (filtered /proc + the guest's own data-dir path), so the report
@@ -279,9 +336,10 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
 [ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$LOCALE_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ] \
-  && [ "$ADDQ_OK" = 1 ] && { [ "$ADDUI_OK" = 1 ] || [ "$ADDUI_OK" = skip ]; }
+  && [ "$ADDQ_OK" = 1 ] && { [ "$ADDUI_OK" = 1 ] || [ "$ADDUI_OK" = skip ]; } \
+  && [ "$PROFILE_OK" = 1 ] && [ "$RESET_OK" = 1 ] && [ "$GROUP_OK" = 1 ]

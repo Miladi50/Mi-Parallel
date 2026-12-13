@@ -37,47 +37,89 @@ public class DeviceProfile {
         return m;
     }
 
+
+    /**
+     * Mi Parallel 1.5: a profile may now be a full device spec taken from the catalogue of real devices
+     * (app assets/devices.json, ported from Mi Cloner), not only one of the six built-in presets. The spec is
+     * stored as one line, so nothing else about the file format changes:
+     *
+     * <pre>v2|display|manufacturer|brand|model|device|product|incremental|board|hardware</pre>
+     *
+     * VERSION.RELEASE and Build.ID are deliberately NOT spoofed: they are taken from the phone the guest is
+     * really running on, so the fingerprint stays internally consistent with the running platform (a device
+     * claiming Android 16 on an Android 14 kernel is easier to spot than no spoof at all).
+     */
+    public static final String SPEC = "v2|";
+
+    private static String[] spec(String id) {
+        if (id == null || OFF.equals(id)) return null;
+        if (id.startsWith(SPEC)) {
+            String[] f = id.split("\\|", -1);
+            // v2|display|manufacturer|brand|model|device|product|incremental|board|hardware
+            if (f.length >= 10) return new String[]{f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]};
+            return null;
+        }
+        String[] p = presets().get(id);
+        if (p == null) return null;
+        // preset: {display, manufacturer, brand, model, device, product} -> no incremental/board/hardware
+        return new String[]{p[0], p[1], p[2], p[3], p[4], p[5], "1", p[4], p[4]};
+    }
+
+    private static String fingerprint(String[] s) {
+        String release = android.os.Build.VERSION.RELEASE;
+        String buildId = android.os.Build.ID;
+        return s[2] + "/" + s[5] + "/" + s[4] + ":" + release + "/" + buildId + "/" + s[6] + ":user/release-keys";
+    }
+
     public static String displayName(String id) {
         if (id == null || OFF.equals(id)) return OFF;
-        String[] p = presets().get(id);
-        return p != null ? p[0] : id;
+        String[] s = spec(id);
+        return s != null ? s[0] : id;
     }
 
     /** The key/value pairs (flattened) for NativeCore.setSpoofProps, or null for OFF/unknown. */
     public static String[] spoofProps(String id) {
-        if (id == null || OFF.equals(id)) return null;
-        String[] p = presets().get(id);
-        if (p == null) return null;
-        String manufacturer = p[1], brand = p[2], model = p[3], device = p[4], product = p[5];
-        String fingerprint = brand + "/" + product + "/" + device + ":14/UP1A.231005.007/1:user/release-keys";
+        String[] s = spec(id);
+        if (s == null) return null;
+        String manufacturer = s[1], brand = s[2], model = s[3], device = s[4], product = s[5];
+        String board = s[7], hardware = s[8];
+        String fp = fingerprint(s);
         return new String[]{
                 "ro.product.manufacturer", manufacturer,
                 "ro.product.brand", brand,
                 "ro.product.model", model,
                 "ro.product.device", device,
                 "ro.product.name", product,
+                "ro.product.board", board,
                 "ro.product.vendor.manufacturer", manufacturer,
                 "ro.product.vendor.brand", brand,
                 "ro.product.vendor.model", model,
-                "ro.build.fingerprint", fingerprint,
+                "ro.product.vendor.device", device,
+                "ro.product.vendor.name", product,
+                "ro.board.platform", hardware,
+                "ro.hardware", hardware,
+                "ro.build.product", device,
+                "ro.build.fingerprint", fp,
+                "ro.vendor.build.fingerprint", fp,
                 "ro.bootloader", "unknown",
         };
     }
 
     /** The Build.* fields to overwrite via reflection: {FIELD, value}. Empty for OFF. */
     public static String[][] buildFields(String id) {
-        if (id == null || OFF.equals(id)) return new String[0][];
-        String[] p = presets().get(id);
-        if (p == null) return new String[0][];
-        String manufacturer = p[1], brand = p[2], model = p[3], device = p[4], product = p[5];
-        String fingerprint = brand + "/" + product + "/" + device + ":14/UP1A.231005.007/1:user/release-keys";
+        String[] s = spec(id);
+        if (s == null) return new String[0][];
+        String fp = fingerprint(s);
         return new String[][]{
-                {"MANUFACTURER", manufacturer},
-                {"BRAND", brand},
-                {"MODEL", model},
-                {"DEVICE", device},
-                {"PRODUCT", product},
-                {"FINGERPRINT", fingerprint},
+                {"MANUFACTURER", s[1]},
+                {"BRAND", s[2]},
+                {"MODEL", s[3]},
+                {"DEVICE", s[4]},
+                {"PRODUCT", s[5]},
+                {"BOARD", s[7]},
+                {"HARDWARE", s[8]},
+                {"FINGERPRINT", fp},
+                {"DISPLAY", s[6]},
         };
     }
 

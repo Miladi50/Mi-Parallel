@@ -25,6 +25,30 @@ public class BAccountManager extends BlackManager<IBAccountManagerService> {
         return ServiceManager.ACCOUNT_MANAGER;
     }
 
+    /**
+     * Mi Parallel 1.5 — part of "reset to factory": remove every account in this space that belongs to the
+     * package's own authenticator. Takes the space explicitly, because this is called from the launcher
+     * process, where the guest's user id is not the current one.
+     */
+    public int removeAccountsForPackage(String packageName, int userId) {
+        int removed = 0;
+        try {
+            AuthenticatorDescription[] types = getService().getAuthenticatorTypes(userId);
+            if (types == null) return 0;
+            for (AuthenticatorDescription d : types) {
+                if (d == null || d.packageName == null || !d.packageName.equals(packageName)) continue;
+                Account[] accounts = getService().getAccountsAsUser(d.type, userId);
+                if (accounts == null) continue;
+                for (Account a : accounts) {
+                    if (getService().removeAccountExplicitly(a, userId)) removed++;
+                }
+            }
+        } catch (Throwable t) {
+            t.printStackTrace();
+        }
+        return removed;
+    }
+
     public String getPassword(Account account) {
         try {
             return getService().getPassword(account, BActivityThread.getUserId());

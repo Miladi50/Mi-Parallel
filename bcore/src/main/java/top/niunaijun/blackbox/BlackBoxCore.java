@@ -1175,6 +1175,29 @@ public class BlackBoxCore extends ClientConfiguration {
         BPackageManager.get().clearPackage(packageName, userId);
     }
 
+    /**
+     * Mi Parallel 1.5 — reset one cloned app to a factory-fresh state inside its space: kill it, forget every
+     * account its authenticator owns in that space, then delete its data, device-protected data, external data
+     * and OBB directories. What is left is the installed APK and the user's own Mi Parallel settings for it
+     * (name, lock, hidden, device profile), so the next launch is a first launch.
+     *
+     * @return the number of accounts that were removed.
+     */
+    public int resetPackage(String packageName, int userId) {
+        if (packageName == null) return 0;
+        stopPackage(packageName, userId);
+        int accounts = top.niunaijun.blackbox.fake.frameworks.BAccountManager.get().removeAccountsForPackage(packageName, userId);
+        clearPackage(packageName, userId);
+        try {
+            top.niunaijun.blackbox.utils.FileUtils.deleteDir(
+                    top.niunaijun.blackbox.core.env.BEnvironment.getExternalObbDir(packageName, userId));
+        } catch (Throwable ignored) {
+        }
+        top.niunaijun.blackbox.utils.SpaceLog.i("app_reset", packageName, userId,
+                "reset to factory: data, cache, databases, prefs and " + accounts + " account(s) cleared");
+        return accounts;
+    }
+
     public void stopPackage(String packageName, int userId) {
         BPackageManager.get().stopPackage(packageName, userId);
     }
