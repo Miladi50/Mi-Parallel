@@ -167,6 +167,22 @@ class SpaceTestProvider : ContentProvider() {
                     }
                     out.putString("result", "file=${f?.name} notified=$marked")
                 }
+                "view" -> {
+                    // 1.6: open a web address in a browser inside the space (the CI browser test)
+                    val pkg = arg ?: error("package missing")
+                    val url = extras?.getString("url") ?: "https://example.com/"
+                    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+                        .setPackage(pkg).addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    BlackBoxCore.get().startActivity(i, user)
+                    out.putString("result", "view $pkg $url")
+                }
+                "hang" -> {
+                    // 1.6: block Mi Parallel's main thread on purpose so CI can prove the hang watchdog reports it
+                    val ms = (extras?.getInt("ms", 6000) ?: 6000).toLong()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { Thread.sleep(ms) }
+                    out.putString("result", "blocking main thread for $ms ms")
+                }
                 "uninstall" -> {
                     BlackBoxCore.get().uninstallPackageAsUser(arg, user)
                     out.putString("result", "OK")

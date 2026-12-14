@@ -37,6 +37,7 @@ import top.niunaijun.blackbox.fake.service.IGraphicsStatsProxy;
 import top.niunaijun.blackbox.fake.service.IJobServiceProxy;
 import top.niunaijun.blackbox.fake.service.ILauncherAppsProxy;
 import top.niunaijun.blackbox.fake.service.ILocaleManagerProxy;
+import top.niunaijun.blackbox.fake.service.IRoleManagerProxy;
 import top.niunaijun.blackbox.fake.service.ILocationManagerProxy;
 import top.niunaijun.blackbox.fake.service.IMediaRouterServiceProxy;
 import top.niunaijun.blackbox.fake.service.IMediaSessionManagerProxy;
@@ -196,6 +197,12 @@ public class HookManager {
             // host uid (SecurityException CHANGE_CONFIGURATION).
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 addInjector(new ILocaleManagerProxy());
+            }
+
+            // 1.6: RoleManager (API 29+). Browsers ask whether they are the default browser on start-up; the real
+            // service rejects a guest package under the host uid (SecurityException) and Firefox crashed on it.
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                addInjector(new IRoleManagerProxy());
             }
             
             if (BuildCompat.isQ()) {

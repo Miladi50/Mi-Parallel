@@ -339,6 +339,10 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     public static Object BindServiceCommon(Object who, Method method, Object[] args,int callingPackageIndex) throws Throwable {
+        return BindServiceCommon(who, method, args, callingPackageIndex, -1);
+    }
+
+    public static Object BindServiceCommon(Object who, Method method, Object[] args, int callingPackageIndex, int instanceNameIndex) throws Throwable {
         try {
             Intent intent = (Intent) args[2];
             String resolvedType = (String) args[3];
@@ -360,6 +364,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         connection == null ? null : connection.asBinder(),
                         resolvedType,
                         userId);
+                if (proxyIntent != null && top.niunaijun.blackbox.core.system.am.ActiveServices.BLOCKED_BIND_ACTION.equals(proxyIntent.getAction())) {
+                    return 0; // bindService() returns false: the target app is in its crash-loop cool-down
+                }
                 if (connection != null) {
                     if (intent.getComponent() == null && resolveInfo != null) {
                         intent.setComponent(new ComponentName(resolveInfo.serviceInfo.packageName, resolveInfo.serviceInfo.name));
@@ -378,9 +385,22 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     proxyIntent.getComponent().getPackageName().equals(BlackBoxCore.getHostPkg())){
                     int flagsIndex = getFlagsIndex(args);
                     if (flagsIndex >= 0) {
-                        int flags = MethodParameterUtils.toInt(args[flagsIndex]);
-                        flags &= ~Context.BIND_EXTERNAL_SERVICE;
-                        args[flagsIndex] = flags;
+                        // 1.6: the guest service now runs in one of Mi Parallel's ordinary (non-isolated) stub
+                        // services, so flags that only isolated / external services may carry must go, or the
+                        // system rejects the bind. Chromium binds its sandboxed renderers with them. Keep the
+                        // argument's own type: bindServiceInstance takes a long since API 34.
+                        Object raw = args[flagsIndex];
+                        long flags = raw instanceof Long ? (Long) raw : MethodParameterUtils.toInt(raw);
+                        flags &= ~((long) Context.BIND_EXTERNAL_SERVICE);
+                        flags &= ~0x2000L;        // Context.BIND_SHARED_ISOLATED_PROCESS (API 34)
+                        flags &= ~(1L << 62);     // Context.BIND_EXTERNAL_SERVICE_LONG (API 34)
+                        args[flagsIndex] = raw instanceof Long ? (Object) flags : (Object) (int) flags;
+                    }
+                    // An instance name is only allowed for isolated services; the stub is not one. Chromium and
+                    // GeckoView pass one for every renderer/content process (Context.bindIsolatedService), and on
+                    // API 33+ every bind goes through bindServiceInstance, so it must be dropped here too.
+                    if (instanceNameIndex >= 0 && instanceNameIndex < args.length && args[instanceNameIndex] instanceof String) {
+                        args[instanceNameIndex] = null;
                     }
                 }
                 args[callingPackageIndex] = BlackBoxCore.getHostPkg();
@@ -426,7 +446,8 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     public static class bindServiceInstance extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return BindServiceCommon(who,method,args,7);
+            // (caller, token, service, resolvedType, connection, flags, instanceName, callingPackage, userId)
+            return BindServiceCommon(who,method,args,7, 6);
         }
 
         @Override

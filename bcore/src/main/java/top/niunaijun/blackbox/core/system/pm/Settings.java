@@ -208,11 +208,31 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
             if (bPackageSettings.installOption.isFlag(InstallOption.FLAG_SYSTEM)) {
                 PackageInfo packageInfo = BlackBoxCore.getPackageManager().getPackageInfo(packageName, PackageManager.GET_META_DATA);
                 String currPackageSourcePath = packageInfo.applicationInfo.sourceDir;
-                if (!currPackageSourcePath.equals(bPackageSettings.pkg.baseCodePath)) {
-                    
+                boolean moved = !currPackageSourcePath.equals(bPackageSettings.pkg.baseCodePath);
+                boolean reparse = !moved && ClusterParse.needsReparse(packageName, currPackageSourcePath);
+                if (moved || reparse) {
+                    // The phone updated or reinstalled the app (its APK now lives in a new /data/app/~~…/ dir), or it
+                    // is a split bundle that was parsed from base.apk alone by an older version.
+                    String oldVersion = bPackageSettings.pkg.mVersionName;
                     BProcessManagerService.get().killAllByPackageName(bPackageSettings.pkg.packageName);
-                    BPackageSettings newPkg = reInstallBySystem(packageInfo, bPackageSettings.installOption);
+                    boolean[] clustered = new boolean[1];
+                    BPackageSettings newPkg = reInstallBySystem(packageInfo, bPackageSettings.installOption, clustered);
+                    // 1.6 FIX: the new BPackage still pointed (mExtras) at the throw-away settings object reInstallBySystem
+                    // built, whose per-user state is EMPTY during the cold scan (mPackages is not filled yet). Every
+                    // component then resolved as "not installed", the launcher ResolveInfo came back with a null
+                    // activityInfo, and the host died on it inside launchApk — silently, because the launch path
+                    // swallowed the exception. That is why Telegraph, blu and Digikala stopped opening right after the
+                    // phone updated them.
+                    newPkg.pkg.mExtras = bPackageSettings;
+                    newPkg.pkg.installOption = bPackageSettings.installOption;
                     bPackageSettings.pkg = newPkg.pkg;
+                    bPackageSettings.pkg.applicationInfo = PackageManagerCompat.generateApplicationInfo(
+                            bPackageSettings.pkg, 0, BPackageUserState.create(), 0);
+                    PackageManagerCompat.invalidate(packageName);
+                    ClusterParse.setMarker(packageName, clustered[0]);
+                    top.niunaijun.blackbox.utils.SpaceLog.i("app_updated", packageName, -1,
+                            (moved ? "updated on the phone " + oldVersion + " -> " + bPackageSettings.pkg.mVersionName
+                                    : "re-read with its split APKs") + (clustered[0] ? " (base + splits)" : ""));
                 }
             } else {
                 bPackageSettings.pkg.applicationInfo = PackageManagerCompat.generateApplicationInfo(bPackageSettings.pkg, 0, BPackageUserState.create(), 0);
@@ -233,9 +253,9 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
         }
     }
 
-    private BPackageSettings reInstallBySystem(PackageInfo systemPackageInfo, InstallOption option) throws Exception {
+    private BPackageSettings reInstallBySystem(PackageInfo systemPackageInfo, InstallOption option, boolean[] clustered) throws Exception {
         Slog.d(TAG, "reInstallBySystem: " + systemPackageInfo.packageName);
-        PackageParser.Package aPackage = parserApk(systemPackageInfo.applicationInfo.sourceDir);
+        PackageParser.Package aPackage = ClusterParse.parse(systemPackageInfo.applicationInfo.sourceDir, clustered);
         if (aPackage == null) {
             throw new RuntimeException("parser apk error.");
         }

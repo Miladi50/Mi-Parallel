@@ -831,6 +831,8 @@ public class BlackBoxCore extends ClientConfiguration {
         mClientConfiguration = clientConfiguration;
         SpaceLog.init(context);
         SpaceCrashRecorder.install();
+        // 1.6: every runtime process reports main-thread stalls (with the blocking stack) into the event log.
+        top.niunaijun.blackbox.utils.HangWatchdog.start();
 
         
         initNotificationManager();
@@ -1072,6 +1074,20 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public boolean launchApk(String packageName, int userId) {
+        // 1.6: a launch must never end without a trace. Anything thrown on the way (a dead engine, a bad resolve)
+        // used to be swallowed by the caller, so the tile showed an error and the report had nothing after
+        // "launch_ring". Log it as launch_failed with the stack and give the UI the reason.
+        try {
+            top.niunaijun.blackbox.utils.CrashLoopGuard.clear(packageName, userId);
+            return launchApkInner(packageName, userId);
+        } catch (Throwable t) {
+            SpaceLog.e("launch_failed", packageName, userId, "launch crashed before the app started", t);
+            SpaceLog.state("launch", packageName, userId, "failed", String.valueOf(t));
+            return false;
+        }
+    }
+
+    private boolean launchApkInner(String packageName, int userId) {
         onBeforeMainLaunchApk(packageName, userId);
         
         
@@ -1083,6 +1099,8 @@ public class BlackBoxCore extends ClientConfiguration {
                     if (callback.onStoragePermissionNeeded(packageName, userId)) {
                         
                         Slog.d(TAG, "Launch cancelled - host app handling permission request");
+                        SpaceLog.w("launch_failed", packageName, userId, "waiting for the storage permission", null);
+                        SpaceLog.state("launch", packageName, userId, "failed", "storage permission needed");
                         return false;
                     }
                 }

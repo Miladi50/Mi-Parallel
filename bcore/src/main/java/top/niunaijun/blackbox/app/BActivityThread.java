@@ -366,6 +366,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
         long bindStart = System.currentTimeMillis();
         SpaceLog.i("process_bind", packageName, getUserId(), "binding " + processName + " pid=" + android.os.Process.myPid());
+        top.niunaijun.blackbox.utils.HangWatchdog.setOwner(packageName, getUserId());
         SpaceLog.state("launch", packageName, getUserId(), "binding", processName);
         try {
             handleBindApplicationInner(packageName, processName);
@@ -400,6 +401,14 @@ public class BActivityThread extends IBActivityThread.Stub {
             }
             String desc = describeLoader(cl);
             int added = 0;
+            // 1.6: apps built with isolated splits (Chromium browsers) load each feature split in its OWN class
+            // loader, created by the framework when a component of that split starts. Appending those splits to the
+            // base loader would put the same classes in two loaders. Leave the framework's layout alone.
+            if (requestsIsolatedSplits(ai)) {
+                SpaceLog.i("classpath", ai.packageName, getUserId(),
+                        "splits=" + splits.length + " isolated (framework split loaders) loader=" + desc);
+                return;
+            }
             for (String split : splits) {
                 if (split == null || desc.contains(split)) continue;
                 try {
@@ -416,6 +425,16 @@ public class BActivityThread extends IBActivityThread.Stub {
                     "splits=" + splits.length + " added=" + added + " loader=" + describeLoader(packageContext.getClassLoader()));
         } catch (Throwable t) {
             Slog.w(TAG, "split class path check failed: " + t);
+        }
+    }
+
+    private static boolean requestsIsolatedSplits(ApplicationInfo ai) {
+        try {
+            java.lang.reflect.Field f = ApplicationInfo.class.getDeclaredField("privateFlags");
+            f.setAccessible(true);
+            return (f.getInt(ai) & (1 << 15)) != 0; // ApplicationInfo.PRIVATE_FLAG_ISOLATED_SPLIT_LOADING
+        } catch (Throwable t) {
+            return false;
         }
     }
 

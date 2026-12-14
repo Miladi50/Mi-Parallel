@@ -68,6 +68,7 @@ public class PackageManagerCompat {
         pi.sharedUserId = p.mSharedUserId;
         pi.sharedUserLabel = p.mSharedUserLabel;
         pi.applicationInfo = generateApplicationInfo(p, flags, state, userId);
+        final ApplicationInfo shared = pi.applicationInfo;
 
         pi.firstInstallTime = firstInstallTime;
         pi.lastUpdateTime = lastUpdateTime;
@@ -100,7 +101,8 @@ public class PackageManagerCompat {
                 final ActivityInfo[] res = new ActivityInfo[N];
                 for (int i = 0; i < N; i++) {
                     final BPackage.Activity a = p.activities.get(i);
-                    res[num++] = generateActivityInfo(a, flags, state, userId);
+                    ActivityInfo info = generateActivityInfo(a, flags, state, userId, shared);
+                    if (info != null) res[num++] = info;
                 }
                 pi.activities = ArrayUtils.trimToSize(res, num);
             }
@@ -113,7 +115,8 @@ public class PackageManagerCompat {
                 final ActivityInfo[] res = new ActivityInfo[N];
                 for (int i = 0; i < N; i++) {
                     final BPackage.Activity a = p.receivers.get(i);
-                    res[num++] = generateActivityInfo(a, flags, state, userId);
+                    ActivityInfo info = generateActivityInfo(a, flags, state, userId, shared);
+                    if (info != null) res[num++] = info;
                 }
                 pi.receivers = ArrayUtils.trimToSize(res, num);
             }
@@ -127,7 +130,7 @@ public class PackageManagerCompat {
                 for (int i = 0; i < N; i++) {
                     final BPackage.Service s = p.services.get(i);
                     
-                    ServiceInfo serviceInfo = generateServiceInfo(s, flags, state, userId);
+                    ServiceInfo serviceInfo = generateServiceInfo(s, flags, state, userId, shared);
                     if(serviceInfo == null) continue;
                     if ((flags & PackageManager.GET_META_DATA) != 0) {
                         if(serviceInfo.metaData != null){
@@ -148,7 +151,7 @@ public class PackageManagerCompat {
                 final ProviderInfo[] res = new ProviderInfo[N];
                 for (int i = 0; i < N; i++) {
                     final BPackage.Provider pr = p.providers.get(i);
-                    ProviderInfo providerInfo = generateProviderInfo(pr, flags, state, userId);
+                    ProviderInfo providerInfo = generateProviderInfo(pr, flags, state, userId, shared);
                     if (providerInfo != null) {
                         res[num++] = providerInfo;
                     }
@@ -192,10 +195,15 @@ public class PackageManagerCompat {
                 }
             }
         }
+        // 1.6: only the signature fields are read from the real package; asking the host PM with the caller's full
+        // flags (GET_ACTIVITIES|GET_SERVICES|…) fetched the whole real PackageInfo of e.g. GMS on every call.
         PackageInfo base = null;
-        try {
-            base = BlackBoxCore.getContext().getPackageManager().getPackageInfo(p.packageName, flags);
-        } catch (PackageManager.NameNotFoundException ignored) {
+        int sigFlags = flags & (PackageManager.GET_SIGNATURES | (BuildCompat.isPie() ? PackageManager.GET_SIGNING_CERTIFICATES : 0));
+        if (sigFlags != 0) {
+            try {
+                base = BlackBoxCore.getContext().getPackageManager().getPackageInfo(p.packageName, sigFlags);
+            } catch (Throwable ignored) {
+            }
         }
         if ((flags & PackageManager.GET_SIGNATURES) != 0) {
             if (base == null) {
@@ -219,6 +227,17 @@ public class PackageManagerCompat {
     }
 
     public static ActivityInfo generateActivityInfo(BPackage.Activity a, int flags, BPackageUserState state, int userId) {
+        return generateActivityInfo(a, flags, state, userId, null);
+    }
+
+    /**
+     * 1.6: {@code shared} is the ApplicationInfo already built for the enclosing PackageInfo. Re-using one instance
+     * for every component is what the real PackageManager does; it lets Parcel squash the duplicates (API 33+) and
+     * saves one full ApplicationInfo build per component. Without it getPackageInfo(GMS, GET_ACTIVITIES|GET_SERVICES…)
+     * produced a 7.8 MB binder reply that overflowed the 1 MB buffer on the device ("running out of binder buffer
+     * space") and stalled every guest waiting on the engine.
+     */
+    static ActivityInfo generateActivityInfo(BPackage.Activity a, int flags, BPackageUserState state, int userId, ApplicationInfo shared) {
         if (!checkUseInstalledOrHidden(flags, state, a.info.applicationInfo)) {
             return null;
         }
@@ -226,11 +245,15 @@ public class PackageManagerCompat {
         ActivityInfo ai = new ActivityInfo(a.info);
         ai.metaData = a.metaData;
         ai.processName = BPackageManagerService.fixProcessName(ai.packageName, ai.processName);
-        ai.applicationInfo = generateApplicationInfo(a.owner, flags, state, userId);
+        ai.applicationInfo = shared != null ? shared : generateApplicationInfo(a.owner, flags, state, userId);
         return ai;
     }
 
     public static ServiceInfo generateServiceInfo(BPackage.Service s, int flags, BPackageUserState state, int userId) {
+        return generateServiceInfo(s, flags, state, userId, null);
+    }
+
+    static ServiceInfo generateServiceInfo(BPackage.Service s, int flags, BPackageUserState state, int userId, ApplicationInfo shared) {
         if (!checkUseInstalledOrHidden(flags, state, s.info.applicationInfo)) {
             return null;
         }
@@ -238,11 +261,15 @@ public class PackageManagerCompat {
         ServiceInfo si = new ServiceInfo(s.info);
         si.metaData = s.metaData;
         si.processName = BPackageManagerService.fixProcessName(si.packageName, si.processName);
-        si.applicationInfo = generateApplicationInfo(s.owner, flags, state, userId);
+        si.applicationInfo = shared != null ? shared : generateApplicationInfo(s.owner, flags, state, userId);
         return si;
     }
 
     public static ProviderInfo generateProviderInfo(BPackage.Provider p, int flags, BPackageUserState state, int userId) {
+        return generateProviderInfo(p, flags, state, userId, null);
+    }
+
+    static ProviderInfo generateProviderInfo(BPackage.Provider p, int flags, BPackageUserState state, int userId, ApplicationInfo shared) {
         if (!checkUseInstalledOrHidden(flags, state, p.info.applicationInfo)) {
             return null;
         }
@@ -255,7 +282,7 @@ public class PackageManagerCompat {
         if ((flags & PackageManager.GET_URI_PERMISSION_PATTERNS) == 0) {
             pi.uriPermissionPatterns = null;
         }
-        pi.applicationInfo = generateApplicationInfo(p.owner, flags, state, userId);
+        pi.applicationInfo = shared != null ? shared : generateApplicationInfo(p.owner, flags, state, userId);
         return pi;
     }
 
@@ -279,6 +306,74 @@ public class PackageManagerCompat {
         InstrumentationInfo ii = new InstrumentationInfo(i.info);
         ii.metaData = i.metaData;
         return ii;
+    }
+
+
+    // ---- 1.6: caches for the two host-PM lookups generateApplicationInfo used to make on EVERY call ----
+    private static volatile ApplicationInfo sHostAppInfo;
+    private static final String[][] NO_SPLITS = new String[0][];
+    private static final java.util.concurrent.ConcurrentHashMap<String, String[][]> sSplitCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static ApplicationInfo hostApplicationInfo() {
+        ApplicationInfo h = sHostAppInfo;
+        if (h == null) {
+            try {
+                h = BlackBoxCore.getPackageManager().getApplicationInfo(BlackBoxCore.getHostPkg(), 0);
+                sHostAppInfo = h;
+            } catch (Throwable e) {
+                return null;
+            }
+        }
+        return h;
+    }
+
+    /** Drops the cached split layout of a package (its APKs moved: updated or reinstalled on the phone). */
+    public static void invalidate(String packageName) {
+        if (packageName == null) return;
+        for (String k : sSplitCache.keySet()) {
+            if (k.startsWith(packageName + "|")) sSplitCache.remove(k);
+        }
+    }
+
+    /**
+     * {splitSourceDirs, splitPublicSourceDirs, splitNames} of the installed package, or null when it has no splits.
+     * Keyed by the base APK path, which changes whenever the phone updates or reinstalls the app, so a stale entry is
+     * never served. LoadedApk.getClassLoader() walks splitNames in lockstep with splitSourceDirs, so the three arrays
+     * are always the same length (names derived from the file names when the host PM gives none).
+     */
+    static String[][] splitsFor(String packageName, String sourceDir) {
+        String key = packageName + "|" + sourceDir;
+        String[][] cached = sSplitCache.get(key);
+        if (cached != null) return cached == NO_SPLITS ? null : cached;
+        String[] splitDirs = null, splitPublic = null, splitNames = null;
+        try {
+            ApplicationInfo real = BlackBoxCore.getPackageManager().getApplicationInfo(packageName, 0);
+            if (real != null && real.splitSourceDirs != null && real.splitSourceDirs.length > 0
+                    && sourceDir != null && sourceDir.equals(real.sourceDir)) {
+                splitDirs = real.splitSourceDirs;
+                splitPublic = (real.splitPublicSourceDirs != null && real.splitPublicSourceDirs.length == splitDirs.length)
+                        ? real.splitPublicSourceDirs : splitDirs;
+                try {
+                    Object names = ApplicationInfo.class.getField("splitNames").get(real);
+                    if (names instanceof String[] && ((String[]) names).length == splitDirs.length) splitNames = (String[]) names;
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+            // not installed on the device (APK-file install): fall through to the sibling scan below
+        }
+        if (splitDirs == null) splitDirs = scanSiblingSplits(sourceDir);
+        String[][] out;
+        if (splitDirs != null && splitDirs.length > 0) {
+            if (splitPublic == null || splitPublic.length != splitDirs.length) splitPublic = splitDirs;
+            if (splitNames == null) splitNames = deriveSplitNames(splitDirs);
+            out = new String[][]{splitDirs, splitPublic, splitNames};
+            Slog.d(TAG, "splits for " + packageName + ": " + splitDirs.length);
+        } else {
+            out = NO_SPLITS;
+        }
+        sSplitCache.put(key, out);
+        return out == NO_SPLITS ? null : out;
     }
 
     /** Split APKs that sit next to base.apk (used when the host PM cannot tell us, e.g. an APK-file install). */
@@ -316,10 +411,8 @@ public class PackageManagerCompat {
         if (!checkUseInstalledOrHidden(flags, state, p.applicationInfo)) {
             return null;
         }
-        ApplicationInfo baseApplication;
-        try {
-            baseApplication = BlackBoxCore.getPackageManager().getApplicationInfo(BlackBoxCore.getHostPkg(), flags);
-        } catch (Exception e) {
+        ApplicationInfo baseApplication = hostApplicationInfo();
+        if (baseApplication == null) {
             return null;
         }
         String sourceDir = p.baseCodePath;
@@ -348,35 +441,15 @@ public class PackageManagerCompat {
         // names when the host PM does not give us any.
         if (BuildCompat.isL()) {
             try {
-                String[] splitDirs = null, splitPublic = null, splitNames = null;
-                try {
-                    ApplicationInfo real = BlackBoxCore.getPackageManager().getApplicationInfo(p.packageName, 0);
-                    if (real != null && real.splitSourceDirs != null && real.splitSourceDirs.length > 0) {
-                        splitDirs = real.splitSourceDirs;
-                        splitPublic = (real.splitPublicSourceDirs != null && real.splitPublicSourceDirs.length == splitDirs.length)
-                                ? real.splitPublicSourceDirs : splitDirs;
-                        try {
-                            Object names = ApplicationInfo.class.getField("splitNames").get(real);
-                            if (names instanceof String[] && ((String[]) names).length == splitDirs.length) splitNames = (String[]) names;
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                } catch (Throwable ignored) {
-                    // not installed on the device (APK-file install): fall through to the sibling scan below
-                }
-                if (splitDirs == null) splitDirs = scanSiblingSplits(sourceDir);
-                if (splitDirs != null && splitDirs.length > 0) {
-                    if (splitPublic == null || splitPublic.length != splitDirs.length) splitPublic = splitDirs;
-                    if (splitNames == null) splitNames = deriveSplitNames(splitDirs);
-                    ai.splitSourceDirs = splitDirs;
-                    ai.splitPublicSourceDirs = splitPublic;
+                String[][] sp = splitsFor(p.packageName, sourceDir);
+                if (sp != null) {
+                    ai.splitSourceDirs = sp[0].clone();
+                    ai.splitPublicSourceDirs = sp[1].clone();
                     try {
-                        ApplicationInfo.class.getField("splitNames").set(ai, splitNames);
+                        ApplicationInfo.class.getField("splitNames").set(ai, sp[2].clone());
                     } catch (Throwable t) {
                         // No splitNames field (API < 26): the framework then builds the loader from the dirs alone.
-                        Slog.d(TAG, "splitNames unavailable: " + t);
                     }
-                    Slog.d(TAG, "splits for " + p.packageName + ": " + splitDirs.length);
                 }
             } catch (Throwable t) {
                 Slog.w(TAG, "split setup failed for " + p.packageName + ": " + t);
@@ -437,6 +510,13 @@ public class PackageManagerCompat {
 
 
 
+        // 1.6: keep the app's own shared libraries. Chrome/Brave from Play load their native code and part of their
+        // Java from a static shared library package (TrichromeLibrary); overwriting the list dropped it.
+        if (info.sharedLibraryFiles != null) {
+            for (String lib : info.sharedLibraryFiles) {
+                if (lib != null && FileUtils.isExist(lib)) sharedLibraryFileList.add(lib);
+            }
+        }
         info.sharedLibraryFiles = sharedLibraryFileList.toArray(new String[]{});
     }
 

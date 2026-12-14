@@ -328,6 +328,105 @@ else
   log "== [diag] 724 ($DP) not on device — DexProtector diagnostic skipped"
 fi
 
+# ---- 1.6 checks ---------------------------------------------------------------------------------------------
+# (a) activity-alias launcher: the guest's only LAUNCHER entries are aliases (a disabled one first, like Firefox's
+#     alternative icons); the launch above already went through them. It must have used the ENABLED alias.
+# (b) RoleManager: the guest calls RoleManager.isRoleHeld(ROLE_BROWSER) uncaught in onCreate (Firefox's crash).
+# (c) isolated service with an instance name: the Chromium/GeckoView renderer bind path.
+ALIAS_OK=0; ROLE_OK=1; ISO_OK=1
+case "$REP" in *"MP_LAUNCHED_AS=.Launcher"*) ALIAS_OK=1;; esac
+log "RESULT launcher activity-alias (enabled one picked): $([ "$ALIAS_OK" = 1 ] && echo PASS || echo FAIL) [$(echo "$REP" | grep -o 'MP_LAUNCHED_AS=[^ ]*')]"
+if [ "${SDK:-0}" -ge 29 ] 2>/dev/null; then
+  case "$REP" in *MP_ROLE_OK*) ROLE_OK=1;; *) ROLE_OK=0;; esac
+  log "RESULT RoleManager.isRoleHeld inside the space: $([ "$ROLE_OK" = 1 ] && echo PASS || echo FAIL)"
+  ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
+  case "$ISO_LINE" in *MP_ISO_OK*) ISO_OK=1;; *) ISO_OK=0;; esac
+  log "RESULT bindIsolatedService with an instance name: $([ "$ISO_OK" = 1 ] && echo PASS || echo FAIL) [$ISO_LINE]"
+else
+  log "RESULT RoleManager / bindIsolatedService: SKIP (SDK ${SDK:-?} < 29)"
+fi
+
+# (d) the phone updates an app that is in the space. Reinstalling moves its APK to a new /data/app/~~…/ dir — the
+#     exact situation of Telegraph / blu / Digikala on the user's phone, which then silently refused to open.
+#     Checked twice: while the engine runs (package broadcast) and after a cold engine start (start-up rescan).
+UPD_RUN_OK=0; UPD_COLD_OK=0
+reinstall_guest() {
+  if [ -f "$APKS/guest-split.apk" ]; then adb install-multiple -r "$APKS/guest.apk" "$APKS/guest-split.apk" >/dev/null 2>&1
+  else adb install -r "$APKS/guest.apk" >/dev/null 2>&1; fi
+  log "guest path on the phone now: $(adb shell pm path $GUEST | head -1 | tr -d '\r')"
+}
+log "== the phone updates an app that is in the space (engine running)"
+reinstall_guest; sleep 4
+adb logcat -c || true
+relaunch_guest
+ST="$(call state --arg "$GUEST")"; log "launch state after update: $ST"
+case "$ST" in *activity_resumed*) UPD_RUN_OK=1;; esac
+log "RESULT app updated on the phone opens (engine running): $([ "$UPD_RUN_OK" = 1 ] && echo PASS || echo FAIL)"
+log "== the phone updates an app that is in the space (cold engine start)"
+adb shell am force-stop "$HOST"; sleep 1
+reinstall_guest; sleep 2
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 6
+adb logcat -c || true
+relaunch_guest
+ST="$(call state --arg "$GUEST")"; log "launch state after update + cold start: $ST"
+case "$ST" in *activity_resumed*) UPD_COLD_OK=1;; esac
+log "RESULT app updated on the phone opens (cold engine start): $([ "$UPD_COLD_OK" = 1 ] && echo PASS || echo FAIL)"
+call events --extra lines:i:60 | grep -E "app_updated|launch_failed" | tail -4 | tee -a "$SUMMARY"
+
+# (e) hang watchdog: block Mi Parallel's main thread for 6 s and require a "hang" event with the stack, then "hang_end".
+HANG_OK=0
+log "== hang watchdog"
+log "hang: $(call hang --extra ms:i:6000)"
+sleep 10
+HEV="$(call events --extra lines:i:40)"
+echo "$HEV" | grep -E $'\thang(_end)?\t' | tail -3 | cut -c1-300 | tee -a "$SUMMARY"
+if echo "$HEV" | grep -q $'\thang\t' && echo "$HEV" | grep -q $'\thang_end\t'; then HANG_OK=1; fi
+log "RESULT main-thread hang is reported: $([ "$HANG_OK" = 1 ] && echo PASS || echo FAIL)"
+
+# (f) web browsers in the space: Firefox (GeckoView) and Cromite (Chromium). Each must reach activity_resumed and not
+#     crash, then open https://example.com in it. Gating when the APK could be downloaded.
+BROWSERS_OK=1
+browser_test() {  # browser_test <package> <tag>
+  local B="$1" T="$2"
+  if ! adb shell pm path "$B" >/dev/null 2>&1; then log "RESULT browser $T: SKIP (not downloaded)"; return; fi
+  log "== browser $T ($B)"
+  log "add $B: $(call add --arg "$B")"
+  log "install state $B: $(call state --arg "$B" --extra channel:s:install)"
+  adb logcat -c || true
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 2
+  log "launch: $(call launch --arg "$B")"
+  for t in $(seq 1 60); do
+    st=$(call state --arg "$B")
+    case "$st" in *activity_resumed*|*crashed*|*failed*) break;; esac
+    sleep 1
+  done
+  sleep 12   # first-run screens, child processes
+  local st1; st1="$(call state --arg "$B")"
+  log "launch state $B: $st1"
+  adb exec-out screencap -p > "$OUT/b1-$T-launch.png" || true
+  log "view: $(call view --arg "$B" --extra url:s:https://example.com/)"
+  sleep 20
+  adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
+  adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
+  local st2; st2="$(call state --arg "$B")"
+  log "state after opening a page $B: $st2"
+  call events --extra lines:i:300 | grep -P "\t$B\t" > "$OUT/events-b-$T.txt" || true
+  log "child processes of $B: $(grep -c process_start "$OUT/events-b-$T.txt") started: $(grep process_start "$OUT/events-b-$T.txt" | grep -oE "$B(:[A-Za-z0-9_]+)?" | sort -u | tr '\n' ' ')"
+  local crashes; crashes=$(grep -cP "\tcrash\t" "$OUT/events-b-$T.txt")
+  grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
+  if grep -q "Example Domain" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
+  case "$st1" in
+    *activity_resumed*|*activity_created*)
+      if [ "$crashes" = 0 ]; then log "RESULT browser $T reaches activity_resumed without crashing: PASS"
+      else log "RESULT browser $T reaches activity_resumed without crashing: FAIL ($crashes crash event(s))"; BROWSERS_OK=0; fi;;
+    *) log "RESULT browser $T reaches activity_resumed without crashing: FAIL ($st1)"; BROWSERS_OK=0;;
+  esac
+  call stop --arg "$B" >/dev/null
+}
+browser_test org.mozilla.firefox firefox
+browser_test org.cromite.cromite cromite
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -336,10 +435,12 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
 [ "$GUEST_OK" = 1 ] && [ "$SPLIT_OK" = 1 ] && [ "$LOCALE_OK" = 1 ] && [ "$BYPASS_RUNS" = 1 ] \
   && [ "$ADDQ_OK" = 1 ] && { [ "$ADDUI_OK" = 1 ] || [ "$ADDUI_OK" = skip ]; } \
-  && [ "$PROFILE_OK" = 1 ] && [ "$RESET_OK" = 1 ] && [ "$GROUP_OK" = 1 ]
+  && [ "$PROFILE_OK" = 1 ] && [ "$RESET_OK" = 1 ] && [ "$GROUP_OK" = 1 ] \
+  && [ "$ALIAS_OK" = 1 ] && [ "$ROLE_OK" = 1 ] && [ "$ISO_OK" = 1 ] && [ "$UPD_RUN_OK" = 1 ] && [ "$UPD_COLD_OK" = 1 ] \
+  && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ]

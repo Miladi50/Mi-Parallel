@@ -32,12 +32,28 @@ public final class SpaceCrashRecorder implements Thread.UncaughtExceptionHandler
             record(thread, throwable);
         } catch (Throwable ignored) {
         }
-        if (mPrevious != null && mPrevious != this) {
+        // 1.6: a guest process that crashes while nothing of it is on screen (Play Store's :background, a sync
+        // service, a push receiver) ends quietly. Handing it to the platform made Android show "Mi Parallel keeps
+        // stopping" — the stub process belongs to Mi Parallel's uid — for an app the user never opened. The crash is
+        // already recorded above and Mi Parallel's own notification points to it. A crash of the app the user is
+        // looking at still goes to the platform handler, as before.
+        boolean quiet = false;
+        try {
+            quiet = BlackBoxCore.get().isBlackProcess() && !isVisible();
+        } catch (Throwable ignored) {
+        }
+        if (!quiet && mPrevious != null && mPrevious != this) {
             mPrevious.uncaughtException(thread, throwable);
         } else {
             Process.killProcess(Process.myPid());
             System.exit(10);
         }
+    }
+
+    private static boolean isVisible() {
+        android.app.ActivityManager.RunningAppProcessInfo st = new android.app.ActivityManager.RunningAppProcessInfo();
+        android.app.ActivityManager.getMyMemoryState(st);
+        return st.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
     }
 
     public static void record(Thread thread, Throwable throwable) {
@@ -62,6 +78,7 @@ public final class SpaceCrashRecorder implements Thread.UncaughtExceptionHandler
         java.io.File f = SpaceLog.crashFile(pkg == null ? "host" : pkg, user, "java", sb.toString());
         SpaceLog.event("E", "crash", pkg, user, "uncaught " + throwable + " on " + (thread == null ? "?" : thread.getName())
                 + (f == null ? "" : " → " + f.getName()), throwable);
+        if (pkg != null) CrashLoopGuard.recordCrash(pkg, user);
         if (pkg != null) SpaceLog.state("launch", pkg, user, "crashed", String.valueOf(throwable) + (f == null ? "" : "|" + f.getName()));
     }
 }

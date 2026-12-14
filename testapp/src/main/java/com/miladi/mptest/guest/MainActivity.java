@@ -56,6 +56,43 @@ public class MainActivity extends Activity {
         } else {
             line("locale=skip (SDK " + Build.VERSION.SDK_INT + " < 33)");
         }
+        // 1.6: which launcher entry started us (must be the ENABLED alias ".Launcher", not the disabled one)
+        line("MP_LAUNCHED_AS=" + (getIntent() != null && getIntent().getComponent() != null
+                ? getIntent().getComponent().getShortClassName() : "?"));
+        // 1.6: the exact Firefox crash path: RoleManager.isRoleHeld(ROLE_BROWSER) during start-up. Before 1.6 the
+        // real RoleManagerService threw "SecurityException: Package <guest> does not belong to <host uid>". This
+        // call is deliberately UNCAUGHT, so if the engine stops proxying IRoleManager the guest crashes here and the
+        // activity_resumed gate fails. API 29+ only (RoleManager does not exist before Q).
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(Context.ROLE_SERVICE);
+            if (rm != null) {
+                boolean held = rm.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER);
+                line("role=ok (MP_ROLE_OK browser_held=" + held + ")");
+            } else {
+                line("role=skip (no RoleManager)");
+            }
+        } else {
+            line("role=skip (SDK " + Build.VERSION.SDK_INT + " < 29)");
+        }
+        // 1.6: the Chromium/GeckoView renderer path: bind an isolated service with an instance name.
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                boolean ok = bindIsolatedService(new Intent(this, IsoService.class), BIND_AUTO_CREATE, "renderer0",
+                        getMainExecutor(), new android.content.ServiceConnection() {
+                            @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+                                Log.i(TAG, "GUEST_ISO MP_ISO_OK connected " + n.getShortClassName());
+                            }
+                            @Override public void onServiceDisconnected(android.content.ComponentName n) { }
+                        });
+                line("iso_bind=" + (ok ? "ok (requested)" : "FAIL (bindIsolatedService returned false)"));
+                if (!ok) Log.i(TAG, "GUEST_ISO MP_ISO_FAIL returned-false");
+            } catch (Throwable t) {
+                line("iso_bind=FAIL " + t);
+                Log.i(TAG, "GUEST_ISO MP_ISO_FAIL " + t);
+            }
+        } else {
+            Log.i(TAG, "GUEST_ISO MP_ISO_SKIP sdk" + Build.VERSION.SDK_INT);
+        }
         check("files", () -> {
             File f = new File(getFilesDir(), "probe.txt");
             try (FileOutputStream o = new FileOutputStream(f)) { o.write("hello".getBytes()); }

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
 
@@ -111,7 +111,7 @@ jobs:
   # space through the adb-only SpaceTestProvider, launches them and checks that the guest activity is on screen.
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -180,6 +180,19 @@ jobs:
             || echo "::warning::could not download 724 (ir.sep.sesoot); DexProtector diagnostic will be skipped"
           ls -la emu-apks
 
+      # 1.6: two real browsers for the in-space browser test: Firefox (GeckoView, Mozilla's x86_64 release build)
+      # and Cromite (open-source Chromium, x86_64 build from its GitHub releases).
+      - name: Download browsers (Firefox, Cromite)
+        continue-on-error: true
+        run: |
+          curl -sfL --max-time 300 -o emu-apks/firefox.apk \
+            "https://archive.mozilla.org/pub/fenix/releases/162.0/android/fenix-162.0-android-x86_64/fenix-162.0.multi.android-x86_64.apk" \
+            || echo "::warning::could not download Firefox"
+          CURL_URL=$(curl -s -H "Authorization: token ${{ github.token }}" https://api.github.com/repos/uazo/cromite/releases/latest \
+            | python3 -c "import json,sys;print([a['browser_download_url'] for a in json.load(sys.stdin)['assets'] if a['name']=='x64_ChromePublic.apk'][0])" || true)
+          [ -n "$CURL_URL" ] && curl -sfL --max-time 600 -o emu-apks/cromite.apk "$CURL_URL" || echo "::warning::could not download Cromite"
+          ls -la emu-apks
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -193,6 +206,8 @@ jobs:
           arch: x86_64
           target: google_apis
           force-avd-creation: false
+          disk-size: 8G
+          ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash .github/scripts/emulator-test.sh emu-apks emu-out-${{ matrix.api }}

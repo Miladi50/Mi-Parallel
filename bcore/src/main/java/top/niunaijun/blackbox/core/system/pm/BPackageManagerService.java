@@ -70,23 +70,58 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         mComponentResolver = new ComponentResolver();
         IntentFilter filter = new IntentFilter();
         filter.addAction("android.intent.action.PACKAGE_ADDED");
+        filter.addAction("android.intent.action.PACKAGE_REPLACED");
         filter.addAction("android.intent.action.PACKAGE_REMOVED");
         filter.addDataScheme("package");
         BlackBoxCore.getContext()
                 .registerReceiver(mPackageChangedHandler, filter);
     }
 
+    /** 1.6: package rescans run here, never on the engine's main thread. */
+    private final java.util.concurrent.ExecutorService mRescanExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "mp-pkg-rescan");
+                t.setDaemon(true);
+                return t;
+            });
+
+    /**
+     * 1.6: when the phone installs, updates or removes an app, re-read ONLY that app (if it is in the space) on a
+     * background thread, and refresh its components in the resolver. The old receiver re-parsed every package in the
+     * space on the engine's main thread for any change on the phone (a Play Store update of an unrelated app was
+     * enough), which froze every guest waiting on the engine, and it never refreshed the resolver, so an updated app
+     * kept resolving to components of its old copy.
+     */
     private final BroadcastReceiver mPackageChangedHandler = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (!TextUtils.isEmpty(action)) {
-                if ("android.intent.action.PACKAGE_ADDED".equals(action) || "android.intent.action.PACKAGE_REMOVED".equals(action)) {
-                    mSettings.scanPackage();
-                }
+            if (TextUtils.isEmpty(action) || intent.getData() == null) return;
+            final String pkg = intent.getData().getSchemeSpecificPart();
+            if (pkg == null || !mPackages.containsKey(pkg)) return;
+            if ("android.intent.action.PACKAGE_REMOVED".equals(action)
+                    && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                return; // an update: the ADDED/REPLACED broadcast that follows does the work
             }
+            mRescanExecutor.execute(() -> rescanPackage(pkg));
         }
     };
+
+    /** Re-reads one package from disk / the phone and swaps its components in the resolver. */
+    void rescanPackage(String pkg) {
+        try {
+            synchronized (mPackages) {
+                BPackageSettings before = mPackages.get(pkg);
+                BPackage oldPkg = before == null ? null : before.pkg;
+                mSettings.scanPackage(pkg);
+                BPackageSettings after = mPackages.get(pkg);
+                if (oldPkg != null) mComponentResolver.removeAllComponents(oldPkg);
+                if (after != null && after.pkg != null) mComponentResolver.addAllComponents(after.pkg);
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "rescan " + pkg + " failed: " + t);
+        }
+    }
 
     @Override
     public ApplicationInfo getApplicationInfo(String packageName, int flags, int userId) {
@@ -696,7 +731,12 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 return result.installError(packageArchiveInfo.packageName,
                         msg + "\n" + (BlackBoxCore.is64Bit() ? "The box does not support 32-bit Application" : "The box does not support 64-bit Application"));
             }
-            PackageParser.Package aPackage = parserApk(apkFile.getAbsolutePath());
+            // 1.6: an app that lives on the phone is parsed with its split APKs when it has feature splits
+            // (Chromium browsers from Play declare their launcher and activities in split_chrome.apk).
+            boolean[] clustered = new boolean[1];
+            PackageParser.Package aPackage = option.isFlag(InstallOption.FLAG_SYSTEM)
+                    ? ClusterParse.parse(apkFile.getAbsolutePath(), clustered)
+                    : parserApk(apkFile.getAbsolutePath());
             if (aPackage == null) {
                 SpaceLog.e("install_failed", stagePkg, userId, "PackageParser could not parse the APK", null);
                 SpaceLog.state("install", stagePkg, userId, "failed", "parse");
@@ -724,6 +764,8 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 bPackageSettings.setInstalled(true, userId);
                 bPackageSettings.save();
             }
+            ClusterParse.setMarker(aPackage.packageName, clustered[0]);
+            PackageManagerCompat.invalidate(aPackage.packageName);
             mComponentResolver.removeAllComponents(bPackageSettings.pkg);
             mComponentResolver.addAllComponents(bPackageSettings.pkg);
             mSettings.scanPackage(aPackage.packageName);

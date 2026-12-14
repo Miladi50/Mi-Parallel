@@ -37,12 +37,30 @@ public class ActiveServices {
     private final Map<IBinder, RunningServiceRecord> mRunningTokens = new HashMap<>();
     private final Map<IBinder, ConnectedServiceRecord> mConnectedServices = new HashMap<>();
 
+    /** 1.6: returned by bindService while the target app is in its crash-loop cool-down. */
+    public static final String BLOCKED_BIND_ACTION = "top.niunaijun.blackbox.BIND_BLOCKED_CRASH_LOOP";
+
+    /**
+     * 1.6: a service of an app that keeps crashing in the background is neither started nor bound until its cool-down
+     * ends or the user opens the app (see CrashLoopGuard). Play Store's :background was restarted by Play services 22
+     * times in five minutes on the user's phone, crashing every time.
+     */
+    private static boolean crashLooping(ServiceInfo serviceInfo, int userId) {
+        if (serviceInfo == null) return false;
+        if (!top.niunaijun.blackbox.utils.CrashLoopGuard.shouldBlock(serviceInfo.packageName, userId)) return false;
+        top.niunaijun.blackbox.utils.SpaceLog.w("crash_loop", serviceInfo.packageName, userId,
+                "not starting " + serviceInfo.name + " in " + serviceInfo.processName
+                        + ": the app crashed repeatedly in the background; it opens again when you tap it", null);
+        return true;
+    }
+
     public void startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
         if (resolveInfo == null)
             return;
 
         ServiceInfo serviceInfo = resolveInfo.serviceInfo;
+        if (crashLooping(serviceInfo, userId)) return;
         ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(serviceInfo.packageName, serviceInfo.processName, userId, -1, Binder.getCallingPid());
         if (processRecord == null) {
             throw new RuntimeException("Unable to create " + serviceInfo.name);
@@ -97,6 +115,10 @@ public class ActiveServices {
         if (resolveInfo == null)
             return intent;
         ServiceInfo serviceInfo = resolveInfo.serviceInfo;
+        if (crashLooping(serviceInfo, userId)) {
+            // the client turns this into a failed bind (bindService returns false) instead of binding anything
+            return new Intent(BLOCKED_BIND_ACTION);
+        }
         ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(
                 serviceInfo.packageName,
                 serviceInfo.processName,

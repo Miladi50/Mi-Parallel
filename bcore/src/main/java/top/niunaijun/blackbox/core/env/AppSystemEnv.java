@@ -56,6 +56,13 @@ public class AppSystemEnv {
     }
 
     public static boolean isOpenPackage(String packageName) {
+        if (packageName == null) return false;
+        // 1.6: the Trichrome static library (Chrome/WebView's shared native + Java code, installed as
+        // com.google.android.trichromelibrary[_<version>]) must stay reachable from inside the space like the WebView
+        // provider itself, or Chrome-family apps and WebView-based guests cannot load it. (Same list idea as the
+        // Apache-2.0 NewBlackbox fork Mrmabaoguo/NewBlackbox.)
+        if (packageName.startsWith("com.google.android.trichromelibrary")
+                || packageName.startsWith("com.android.chrome.trichromelibrary")) return true;
         return sSystemPackages.contains(packageName);
     }
 

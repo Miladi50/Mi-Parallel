@@ -111,10 +111,22 @@ public class BPackageManager extends BlackManager<IBPackageManagerService> {
         if (ris == null || ris.size() <= 0) {
             return null;
         }
+        // 1.6: never trust ris.get(0) blindly. A ResolveInfo can come back without an activityInfo (the engine thought
+        // the component was not installed) and dereferencing it killed the launch with an NPE nobody logged. Among
+        // the real candidates prefer one that is enabled in the manifest: apps such as Firefox ship several launcher
+        // aliases (alternative icons) and keep all but one disabled.
+        ActivityInfo pick = null;
+        for (ResolveInfo ri : ris) {
+            if (ri == null || ri.activityInfo == null) continue;
+            if (pick == null) pick = ri.activityInfo;
+            if (ri.activityInfo.enabled) { pick = ri.activityInfo; break; }
+        }
+        if (pick == null) {
+            return null;
+        }
         Intent intent = new Intent(intentToResolve);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.setClassName(ris.get(0).activityInfo.packageName,
-                ris.get(0).activityInfo.name);
+        intent.setClassName(pick.packageName, pick.name);
         return intent;
     }
     
