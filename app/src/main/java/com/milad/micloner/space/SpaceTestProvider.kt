@@ -174,7 +174,7 @@ class SpaceTestProvider : ContentProvider() {
                 else -> out.putString("result", "unknown method $method")
             }
         } catch (t: Throwable) {
-            out.putString("result", "ERROR $t")
+            out.putString("result", "ERROR $t" + generateSequence(t.cause) { it.cause }.joinToString("") { " <- $it" })
         } finally {
             Binder.restoreCallingIdentity(id)
         }

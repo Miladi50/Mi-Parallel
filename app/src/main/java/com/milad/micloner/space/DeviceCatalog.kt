@@ -143,7 +143,6 @@ object DeviceCatalog {
 
     // ---- template filling (same placeholders as the catalogue's own templates) ----
 
-    private val TEMPLATE = Regex("\\{(\\w+)}")
     private const val HEX = "0123456789abcdef"
     private const val UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -157,8 +156,29 @@ object DeviceCatalog {
         return sb.toString()
     }
 
-    private fun fill(template: String, m: Model, seed: ByteArray): String = TEMPLATE.replace(template) { match ->
-        when (val k = match.groupValues[1]) {
+    /**
+     * Replaces each {placeholder} in a brand template. Parsed by hand rather than with a Regex: Android's ICU
+     * regex engine rejects an unescaped '}' that desktop Java accepts, which made the catalogue's initializer
+     * throw on the phone (ExceptionInInitializerError in the 1.5 CI run).
+     */
+    private fun fill(template: String, m: Model, seed: ByteArray): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < template.length) {
+            val open = template.indexOf('{', i)
+            if (open < 0) { sb.append(template, i, template.length); break }
+            val close = template.indexOf('}', open + 1)
+            if (close < 0) { sb.append(template, i, template.length); break }
+            sb.append(template, i, open)
+            val key = template.substring(open + 1, close)
+            sb.append(if (key.isNotEmpty() && key.all { it.isLetterOrDigit() || it == '_' }) placeholder(key, "{$key}", m, seed) else "{$key}")
+            i = close + 1
+        }
+        return sb.toString()
+    }
+
+    private fun placeholder(k: String, raw: String, m: Model, seed: ByteArray): String =
+        when (k) {
             "device" -> m.device
             "model" -> m.model
             "modelCode" -> m.model.replace("SM-", "")
@@ -170,9 +190,8 @@ object DeviceCatalog {
                     'd', 'n' -> pick(seed, k, n, "0123456789")
                     'h' -> pick(seed, k, n, HEX)
                     'L' -> pick(seed, k, n, UPPER)
-                    else -> match.value
+                    else -> raw
                 }
             }
         }
-    }
 }
