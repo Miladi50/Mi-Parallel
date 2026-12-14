@@ -97,6 +97,20 @@ public class ActivityManagerCommonProxy {
             }
 
 
+            // 1.7: "open in Play" (Snapp's "update Google Play services", market:// links the space resolved to Play)
+            // opens the phone's real Play Store instead of the in-space copy, which crash-loops. See HostPlayRoute.
+            if (top.niunaijun.blackbox.core.env.HostPlayRoute.routeActivity(intent,
+                    resolveInfo.activityInfo != null ? resolveInfo.activityInfo.packageName : null)) {
+                if (intent.getComponent() == null && intent.getPackage() == null) {
+                    intent.setPackage(top.niunaijun.blackbox.core.env.HostPlayRoute.VENDING);
+                }
+                try {
+                    top.niunaijun.blackbox.utils.SpaceLog.i("play_route", BActivityThread.getAppPackageName(),
+                            BActivityThread.getUserId(), "activity " + intent + " -> phone's Play Store");
+                } catch (Throwable ignored) {
+                }
+                return method.invoke(who, args);
+            }
             intent.setExtrasClassLoader(who.getClass().getClassLoader());
             intent.setComponent(new ComponentName(resolveInfo.activityInfo.packageName, resolveInfo.activityInfo.name));
             BlackBoxCore.getBActivityManager().startActivityAms(BActivityThread.getUserId(),

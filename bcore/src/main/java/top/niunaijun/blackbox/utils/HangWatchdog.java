@@ -78,6 +78,32 @@ public final class HangWatchdog {
             for (int i = 0; i < n; i++) sb.append("\n    at ").append(st[i]);
         } catch (Throwable ignored) {
         }
+        // 1.7: the main stack alone did not say what it waited for (Kuku TV sat 20 s in a Firebase registrar
+        // lambda with no lock or binder frame on top). Add the state of the main thread and the top frames of
+        // every other thread that is BLOCKED/WAITING or inside a binder call, so the next report names the holder.
+        try {
+            Thread main = Looper.getMainLooper().getThread();
+            sb.append("\n  main state=").append(main.getState());
+            int shown = 0;
+            for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                Thread th = e.getKey();
+                if (th == main || th == Thread.currentThread()) continue;
+                StackTraceElement[] st = e.getValue();
+                if (st == null || st.length == 0) continue;
+                Thread.State state = th.getState();
+                String top = String.valueOf(st[0]);
+                boolean interesting = state == Thread.State.BLOCKED
+                        || top.contains("BinderProxy.transact") || top.contains("pairip")
+                        || (state == Thread.State.WAITING && !top.contains("MessageQueue.nativePollOnce")
+                            && !top.contains("Object.wait") && !top.contains("LockSupport.park"));
+                if (!interesting) continue;
+                sb.append("\n  thread \"").append(th.getName()).append("\" ").append(state).append(':');
+                int n = Math.min(st.length, 8);
+                for (int i = 0; i < n; i++) sb.append("\n      at ").append(st[i]);
+                if (++shown >= 6) break;
+            }
+        } catch (Throwable ignored) {
+        }
         SpaceLog.w("hang", sOwner, sOwnerUser, sb.toString(), null);
     }
 }

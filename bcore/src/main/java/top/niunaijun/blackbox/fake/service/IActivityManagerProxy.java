@@ -359,6 +359,27 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             int userId = intent.getIntExtra("_B_|_UserId", -1);
             userId = userId == -1 ? BActivityThread.getUserId() : userId;
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, userId);
+            // 1.7: binds to Google Play (licensing, licence report, billing, referrer, integrity) go to the phone's
+            // real Play Store, never to a Play copy inside the space (which crash-loops, so the bind hung). Same
+            // intent, same connection; the system attributes it to Mi Parallel. See HostPlayRoute.
+            String resolvedPkg = resolveInfo != null && resolveInfo.serviceInfo != null ? resolveInfo.serviceInfo.packageName : null;
+            if (top.niunaijun.blackbox.core.env.HostPlayRoute.routeService(intent, resolvedPkg)) {
+                args[callingPackageIndex] = BlackBoxCore.getHostPkg();
+                Object r;
+                try {
+                    r = method.invoke(who, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    // a refused bind must come back as "false" at once, never as a hang or a crash
+                    Slog.w(TAG, "play bind refused: " + e.getCause());
+                    r = (method.getReturnType() == boolean.class) ? (Object) Boolean.FALSE : (Object) 0;
+                }
+                try {
+                    top.niunaijun.blackbox.utils.SpaceLog.i("play_route", BActivityThread.getAppPackageName(), userId,
+                            "bind " + intent.getAction() + " -> phone's Play Store, result=" + r);
+                } catch (Throwable ignored) {
+                }
+                return r;
+            }
             if (resolveInfo != null || AppSystemEnv.isOpenPackage(intent.getComponent())) {
                 Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(intent,
                         connection == null ? null : connection.asBinder(),

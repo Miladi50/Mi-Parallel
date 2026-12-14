@@ -20,7 +20,10 @@ log "== install"
 adb install -r -g "$APKS/miparallel.apk" 2>&1 | tee -a "$SUMMARY"
 # the guest test app ships as base + a dex-carrying split, so it exercises the split class-path code
 if [ -f "$APKS/guest.apk" ] && [ -f "$APKS/guest-split.apk" ]; then
-  adb install-multiple -r "$APKS/guest.apk" "$APKS/guest-split.apk" 2>&1 | tee -a "$SUMMARY"
+  # 1.7: record an installer for the guest (Play when the system accepts it) so the space can be checked to report it
+  if ! adb install-multiple -r -i com.android.vending "$APKS/guest.apk" "$APKS/guest-split.apk" 2>&1 | tee -a "$SUMMARY" | grep -q Success; then
+    adb install-multiple -r "$APKS/guest.apk" "$APKS/guest-split.apk" 2>&1 | tee -a "$SUMMARY"
+  fi
   log "guest splits on device: $(adb shell pm path $GUEST | tr '\r\n' ' ')"
 else
   adb install -r "$APKS/guest.apk" 2>&1 | tee -a "$SUMMARY"
@@ -87,6 +90,14 @@ REP="$(guest_report)"
 log "guest report (bypass off): $REP"
 # 1.6: the isolated-service bind reports asynchronously; take it now, before any "logcat -c" below
 ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
+# 1.7: Pairip-style licence bind and the engine's route to the phone's Play Store; also taken before any "logcat -c"
+sleep 2
+LIC_CALL="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_LIC_CALL | tail -1)"
+LIC_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_LIC ' | tail -1)"
+ROUTE_LINE="$(adb logcat -d 2>/dev/null | tr -d '\r' | grep '\[play_route\]' | grep 'licensing' | tail -1)"
+GUEST_HANGS="$(call events --extra lines:i:300 | grep -P "\thang\t" | grep -c "$GUEST")"
+HOST_INST="$(adb shell dumpsys package $GUEST 2>/dev/null | tr -d '\r' | grep -m1 -o 'installerPackageName=[^ ]*' | cut -d= -f2)"
+[ -z "$HOST_INST" ] && HOST_INST=null
 SPLIT_OK=0
 case "$REP" in *"split=ok (split-dex-ok)"*) SPLIT_OK=1; log "RESULT split dex on guest class path: PASS";; *) log "RESULT split dex on guest class path: FAIL";; esac
 
@@ -443,6 +454,47 @@ browser_test() {  # browser_test <package> <tag>
 browser_test org.mozilla.firefox firefox
 browser_test org.cromite.cromite cromite
 
+# ---- 1.7 checks ---------------------------------------------------------------------------------------------
+# (a) install source: the guest must see the installer the phone recorded for it (Pairip's local installer check
+#     reads getInstallSourceInfo().getInstallingPackageName()); getInstallerPackageName agrees.
+# (b) Play's PackageInfo is the real one or absent, never the old signature-less fake (GMS SERVICE_INVALID).
+# (c) a Pairip-style licence bind returns at once (no Play Store on google_apis images -> false), the engine routed it
+#     to the phone's Play Store (not a copy in the space), and the guest's main thread never hung.
+# (d) the default locale the guest saw at Application start is still the default in its activity, also when Mi
+#     Parallel's own language differs from the guest's (SDK 33+: per-app locale on Mi Parallel) — Chrome Dev's kill.
+INSTSRC_OK=1; VEND_OK=0; LIC_OK=0; LOCSTAB_OK=0
+G_SRC="$(echo "$REP" | grep -o 'MP_INSTALL_SRC=[^ )]*' | cut -d= -f2)"
+G_INS="$(echo "$REP" | grep -o 'MP_INSTALLER=[^ )]*' | cut -d= -f2)"
+if [ "${SDK:-0}" -ge 30 ] 2>/dev/null; then
+  [ "$G_SRC" = "$HOST_INST" ] && [ "$G_INS" = "$HOST_INST" ] || INSTSRC_OK=0
+fi
+log "RESULT install source reported as the phone recorded it (phone=$HOST_INST guest src=$G_SRC installer=$G_INS): $([ "$INSTSRC_OK" = 1 ] && echo PASS || echo FAIL)"
+case "$REP" in *"MP_VENDING_FAKE=0"*) VEND_OK=1;; esac
+log "RESULT Play PackageInfo real or absent, never the fake ($(echo "$REP" | grep -o 'MP_VENDING=[^ ]* MP_VENDING_FAKE=[01]')): $([ "$VEND_OK" = 1 ] && echo PASS || echo FAIL)"
+LIC_MS="$(echo "$LIC_CALL" | grep -o 'call_ms=[0-9]*' | cut -d= -f2)"
+if [ -n "$LIC_MS" ] && [ "$LIC_MS" -lt 2000 ] && [ -n "$ROUTE_LINE" ] && [ "${GUEST_HANGS:-1}" = 0 ]; then
+  case "$LIC_CALL $LIC_LINE" in
+    *"MP_LIC_RET=false"*|*MP_LIC_CONNECTED*|*MP_LIC_NULL_BINDING*) LIC_OK=1;;
+  esac
+fi
+log "RESULT licence bind returns at once, routed to the phone's Play Store, no main-thread hang: $([ "$LIC_OK" = 1 ] && echo PASS || echo FAIL) [$LIC_CALL | $LIC_LINE | route: ${ROUTE_LINE:-none} | guest hangs: $GUEST_HANGS]"
+case "$REP" in *MP_LOCALE_STABLE*) LOCSTAB_OK=1;; esac
+log "INFO guest locale (default language): $(echo "$REP" | grep -o 'MP_LOCALE_[A-Z]* early=[^ ]* now=[^ )]*')"
+if [ "${SDK:-0}" -ge 33 ] 2>/dev/null && [ "$LOCSTAB_OK" = 1 ]; then
+  log "== guest locale while Mi Parallel itself uses another language (fa-IR,en-US)"
+  adb shell cmd locale set-app-locales "$HOST" --locales fa-IR,en-US 2>&1 | tee -a "$SUMMARY"
+  sleep 3
+  call stop --arg "$GUEST" >/dev/null
+  adb logcat -c || true
+  relaunch_guest
+  REPL="$(guest_report)"
+  log "guest locale with Mi Parallel in fa-IR: $(echo "$REPL" | grep -o 'MP_LOCALE_[A-Z]* early=[^ ]* now=[^ )]*')"
+  case "$REPL" in *MP_LOCALE_STABLE*) LOCSTAB_OK=1;; *) LOCSTAB_OK=0;; esac
+  call events --extra lines:i:80 | grep -P "\tlocale\t" | tail -2 | cut -c1-300 | tee -a "$SUMMARY"
+  adb shell cmd locale set-app-locales "$HOST" --locales "" >/dev/null 2>&1 || true
+fi
+log "RESULT guest default locale stable from Application start to activity: $([ "$LOCSTAB_OK" = 1 ] && echo PASS || echo FAIL)"
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -451,7 +503,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -459,4 +511,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$ADDQ_OK" = 1 ] && { [ "$ADDUI_OK" = 1 ] || [ "$ADDUI_OK" = skip ]; } \
   && [ "$PROFILE_OK" = 1 ] && [ "$RESET_OK" = 1 ] && [ "$GROUP_OK" = 1 ] \
   && [ "$ALIAS_OK" = 1 ] && [ "$ROLE_OK" = 1 ] && [ "$ISO_OK" = 1 ] && [ "$UPD_RUN_OK" = 1 ] && [ "$UPD_COLD_OK" = 1 ] \
-  && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ]
+  && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ] \
+  && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ]

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="MP Guest Test" android:allowBackup="false">
+    <application android:name=".GuestApp" android:label="MP Guest Test" android:allowBackup="false">
         <!-- 1.6: the launcher entry is an activity-alias, like Chrome (com.google.android.apps.chrome.Main) and
              Firefox (org.mozilla.firefox.App). The disabled alias comes first, like Firefox's alternative icons:
              the space must pick the enabled one and still open MainActivity. -->

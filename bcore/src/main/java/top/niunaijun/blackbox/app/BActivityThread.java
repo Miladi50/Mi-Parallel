@@ -522,6 +522,8 @@ public class BActivityThread extends IBActivityThread.Stub {
         ensureSplitsOnClassPath(packageContext, applicationInfo);
         // 1.4: one diagnostic line with the four things a packer's APK/asset integrity check reads. Reads only.
         top.niunaijun.blackbox.core.env.ApkConsistencyProbe.run(packageContext, applicationInfo, loadedApk, packageName, getUserId());
+        // 1.7: default locale as the guest's own process would have it, before any guest code (Chrome Dev locale kill)
+        top.niunaijun.blackbox.core.env.GuestLocale.align(packageContext, packageName, getUserId());
 
         AppBindData bindData = new AppBindData();
         bindData.appInfo = applicationInfo;

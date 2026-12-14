@@ -155,6 +155,33 @@ public class MainActivity extends Activity {
             return "MP_MOUNTS_HITS=" + hits;
         });
         check("installer", () -> "MP_INSTALLER=" + getPackageManager().getInstallerPackageName(getPackageName()));
+        // 1.7: the install source the guest sees must be the one the phone recorded (Pairip's local installer check
+        // reads exactly this), unless "Bypass detection" is on.
+        check("installsrc", () -> {
+            if (Build.VERSION.SDK_INT < 30) return "MP_INSTALL_SRC=n/a";
+            android.content.pm.InstallSourceInfo i = getPackageManager().getInstallSourceInfo(getPackageName());
+            return "MP_INSTALL_SRC=" + (i == null ? "null" : i.getInstallingPackageName());
+        });
+        // 1.7: Play's package as the guest sees it must be the real one (or absent), never the old hand-made fake
+        // (version 33.8.16-21, no signatures) that made Google Play services report SERVICE_INVALID.
+        check("vending", () -> {
+            try {
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo("com.android.vending",
+                        android.content.pm.PackageManager.GET_SIGNATURES);
+                boolean fake = "33.8.16-21".equals(pi.versionName) || pi.signatures == null || pi.signatures.length == 0;
+                return "MP_VENDING=" + pi.versionName + " MP_VENDING_FAKE=" + (fake ? 1 : 0);
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                return "MP_VENDING=absent MP_VENDING_FAKE=0";
+            }
+        });
+        // 1.7: locale seen at Application start must still be the default now (Chromium kills itself otherwise).
+        check("localestable", () -> {
+            String early = GuestApp.sEarlyLocale, now = java.util.Locale.getDefault().toLanguageTag();
+            return (now.equals(early) ? "MP_LOCALE_STABLE" : "MP_LOCALE_FLIP") + " early=" + early + " now=" + now;
+        });
+        // 1.7: Pairip-style licence bind (Intent action + setPackage("com.android.vending")). It must come back at once
+        // (true or false) and, when true, get an answer; it must never leave the app waiting on a dead Play copy.
+        probeLicensingBind();
         // 1.5: what device does the guest think it runs on, and does its data survive / disappear as it should?
         check("device", () -> "MP_MODEL=" + android.os.Build.MODEL + " MP_MANUFACTURER=" + android.os.Build.MANUFACTURER
                 + " MP_FINGERPRINT=" + android.os.Build.FINGERPRINT);
@@ -185,6 +212,44 @@ public class MainActivity extends Activity {
             Log.i(TAG, "GUEST_REPORT " + report.toString().replace('\n', ' '));
         }, 1500);
         Log.i(TAG, "GUEST_STARTED pkg=" + getPackageName() + " pid=" + android.os.Process.myPid());
+    }
+
+    private void probeLicensingBind() {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final boolean[] answered = {false};
+        android.content.ServiceConnection conn = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+                answered[0] = true;
+                Log.i(TAG, "GUEST_LIC MP_LIC_CONNECTED ms=" + (android.os.SystemClock.uptimeMillis() - t0) + " " + n.flattenToShortString());
+                try { unbindService(this); } catch (Throwable ignored) { }
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName n) { }
+            @Override public void onNullBinding(android.content.ComponentName n) {
+                answered[0] = true;
+                Log.i(TAG, "GUEST_LIC MP_LIC_NULL_BINDING ms=" + (android.os.SystemClock.uptimeMillis() - t0));
+                try { unbindService(this); } catch (Throwable ignored) { }
+            }
+        };
+        boolean r;
+        try {
+            Intent i = new Intent("com.android.vending.licensing.ILicensingService").setPackage("com.android.vending");
+            r = bindService(i, conn, Context.BIND_AUTO_CREATE);
+        } catch (Throwable t) {
+            r = false;
+            Log.i(TAG, "GUEST_LIC_THROW " + t);
+        }
+        final long callMs = android.os.SystemClock.uptimeMillis() - t0;
+        final boolean ret = r;
+        Log.i(TAG, "GUEST_LIC_CALL MP_LIC_RET=" + ret + " call_ms=" + callMs);
+        if (!ret) {
+            try { unbindService(conn); } catch (Throwable ignored) { }
+            Log.i(TAG, "GUEST_LIC MP_LIC_DONE ret=false call_ms=" + callMs);
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!answered[0]) Log.i(TAG, "GUEST_LIC MP_LIC_TIMEOUT call_ms=" + callMs);
+            else Log.i(TAG, "GUEST_LIC MP_LIC_DONE ret=true call_ms=" + callMs);
+        }, 8000);
     }
 
     interface Probe { String run() throws Exception; }

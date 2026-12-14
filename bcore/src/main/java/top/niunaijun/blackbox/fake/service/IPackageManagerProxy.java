@@ -134,8 +134,20 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             int flags = MethodParameterUtils.toInt(args[1]);
             
             
-            if ("com.android.vending".equals(packageName)) {
-                return createFakeGooglePlayServicesPackageInfo();
+            // 1.7: the guest used to get a hand-made PackageInfo for Play (version 33.8, uid 10001, NO signatures).
+            // Google Play services' GoogleSignatureVerifier rejects that ("package info is not set correctly" ->
+            // "requires Google Play Store, but its signature is invalid" -> SERVICE_INVALID, error 9), so every
+            // Google-services guest (Snapp, Tap30, Chrome, Kuku TV...) believed Play services were broken and Snapp
+            // showed "update Google Play services". Answer with the phone's real Play Store package instead — the
+            // same one guests now bind to (HostPlayRoute) — and fall back to the in-space copy only if the phone has none.
+            if (top.niunaijun.blackbox.core.env.HostPlayRoute.VENDING.equals(packageName)
+                    && top.niunaijun.blackbox.core.env.HostPlayRoute.callerIsGuestApp()) {
+                Object real = null;
+                try {
+                    real = method.invoke(who, args);
+                } catch (Throwable ignored) {
+                }
+                if (real != null) return real;
             }
             
             PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, flags, BlackBoxCore.getUserId());
@@ -160,22 +172,6 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             return null;
         }
         
-        private PackageInfo createFakeGooglePlayServicesPackageInfo() {
-            PackageInfo packageInfo = new PackageInfo();
-            packageInfo.packageName = "com.android.vending";
-            packageInfo.versionName = "33.8.16-21";
-            packageInfo.versionCode = 83381621;
-            
-            ApplicationInfo appInfo = new ApplicationInfo();
-            appInfo.packageName = "com.android.vending";
-            appInfo.name = "Google Play Store";
-            appInfo.flags = ApplicationInfo.FLAG_SYSTEM;
-            appInfo.uid = 10001; 
-            packageInfo.applicationInfo = appInfo;
-            
-            Slog.d(TAG, "GetPackageInfo: Providing fake Google Play Services info");
-            return packageInfo;
-        }
     }
 
     @ProxyMethod("getPackageUid")
@@ -368,8 +364,15 @@ public class IPackageManagerProxy extends BinderInvocationStub {
     public static class GetInstallerPackageName extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
-            return "com.android.vending";
+            // 1.7: report the installer the phone really recorded for this app (Play, Bazaar, a file manager, or
+            // none). Until 1.6 every guest was told "com.android.vending" unconditionally. "Bypass detection" (opt-in,
+            // off by default) keeps the old Play answer.
+            if (top.niunaijun.blackbox.core.env.AntiDetectConfig.isActiveInProcess()) return "com.android.vending";
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable t) {
+                return null; // the phone has no record of this package (added from a file): no installer
+            }
         }
     }
 
