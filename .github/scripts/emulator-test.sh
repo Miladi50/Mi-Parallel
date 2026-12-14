@@ -93,7 +93,8 @@ ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_I
 # 1.7: Pairip-style licence bind and the engine's route to the phone's Play Store; also taken before any "logcat -c"
 sleep 2
 LIC_CALL="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_LIC_CALL | tail -1)"
-LIC_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_LIC ' | tail -1)"
+sleep 8   # the probe waits up to 8 s for an answer before it reports MP_LIC_TIMEOUT
+LIC_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_LIC ' | grep -o 'MP_LIC_[A-Z_]*[^|]*' | tr '\n' ' ')"
 ROUTE_LINE="$(adb logcat -d 2>/dev/null | tr -d '\r' | grep '\[play_route\]' | grep 'licensing' | tail -1)"
 GUEST_HANGS="$(call events --extra lines:i:300 | grep -P "\thang\t" | grep -c "$GUEST")"
 HOST_INST="$(adb shell dumpsys package $GUEST 2>/dev/null | tr -d '\r' | grep -m1 -o 'installerPackageName=[^ ]*' | cut -d= -f2)"
@@ -473,8 +474,11 @@ case "$REP" in *"MP_VENDING_FAKE=0"*) VEND_OK=1;; esac
 log "RESULT Play PackageInfo real or absent, never the fake ($(echo "$REP" | grep -o 'MP_VENDING=[^ ]* MP_VENDING_FAKE=[01]')): $([ "$VEND_OK" = 1 ] && echo PASS || echo FAIL)"
 LIC_MS="$(echo "$LIC_CALL" | grep -o 'call_ms=[0-9]*' | cut -d= -f2)"
 if [ -n "$LIC_MS" ] && [ "$LIC_MS" -lt 2000 ] && [ -n "$ROUTE_LINE" ] && [ "${GUEST_HANGS:-1}" = 0 ]; then
+  # answered = returned false at once, or connected / null binding / "DONE ret=true" (only logged once answered);
+  # never MP_LIC_TIMEOUT (the bind was accepted but nobody answered — the dead in-space Play case)
   case "$LIC_CALL $LIC_LINE" in
-    *"MP_LIC_RET=false"*|*MP_LIC_CONNECTED*|*MP_LIC_NULL_BINDING*) LIC_OK=1;;
+    *MP_LIC_TIMEOUT*) LIC_OK=0;;
+    *"MP_LIC_RET=false"*|*MP_LIC_CONNECTED*|*MP_LIC_NULL_BINDING*|*"MP_LIC_DONE ret=true"*) LIC_OK=1;;
   esac
 fi
 log "RESULT licence bind returns at once, routed to the phone's Play Store, no main-thread hang: $([ "$LIC_OK" = 1 ] && echo PASS || echo FAIL) [$LIC_CALL | $LIC_LINE | route: ${ROUTE_LINE:-none} | guest hangs: $GUEST_HANGS]"
