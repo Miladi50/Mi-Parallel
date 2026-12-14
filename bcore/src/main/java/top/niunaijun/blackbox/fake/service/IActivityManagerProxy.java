@@ -472,6 +472,35 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+    /**
+     * 1.6: Context.updateServiceGroup(conn, group, importance) (API 29+) names a service connection the guest bound.
+     * The engine registered that bind with the system under its delegate connection, so the system did not know the
+     * guest's own one and threw "IllegalArgumentException: Could not find connection" — GeckoView's ServiceAllocator
+     * calls it for every content process, and Firefox's main process went down with it. Hand the system the delegate
+     * it knows; the call only adjusts process priority, so if it is still refused it is dropped.
+     */
+    @ProxyMethod("updateServiceGroup")
+    public static class UpdateServiceGroup extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof IServiceConnection) {
+                ServiceConnectionDelegate delegate = ServiceConnectionDelegate.getDelegate(((IServiceConnection) args[0]).asBinder());
+                if (delegate != null) {
+                    args[0] = delegate;
+                }
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                if (e.getCause() instanceof IllegalArgumentException) {
+                    Slog.d(TAG, "updateServiceGroup refused for an engine connection, ignored: " + e.getCause().getMessage());
+                    return null;
+                }
+                throw e.getCause() != null ? e.getCause() : e;
+            }
+        }
+    }
+
     @ProxyMethod("unbindService")
     public static class UnbindService extends MethodHook {
 

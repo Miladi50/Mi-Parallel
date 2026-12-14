@@ -85,6 +85,8 @@ done
 guest_report() { adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep "GUEST_REPORT" | tail -1; }
 REP="$(guest_report)"
 log "guest report (bypass off): $REP"
+# 1.6: the isolated-service bind reports asynchronously; take it now, before any "logcat -c" below
+ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
 SPLIT_OK=0
 case "$REP" in *"split=ok (split-dex-ok)"*) SPLIT_OK=1; log "RESULT split dex on guest class path: PASS";; *) log "RESULT split dex on guest class path: FAIL";; esac
 
@@ -339,7 +341,6 @@ log "RESULT launcher activity-alias (enabled one picked): $([ "$ALIAS_OK" = 1 ] 
 if [ "${SDK:-0}" -ge 29 ] 2>/dev/null; then
   case "$REP" in *MP_ROLE_OK*) ROLE_OK=1;; *) ROLE_OK=0;; esac
   log "RESULT RoleManager.isRoleHeld inside the space: $([ "$ROLE_OK" = 1 ] && echo PASS || echo FAIL)"
-  ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
   case "$ISO_LINE" in *MP_ISO_OK*) ISO_OK=1;; *) ISO_OK=0;; esac
   log "RESULT bindIsolatedService with an instance name: $([ "$ISO_OK" = 1 ] && echo PASS || echo FAIL) [$ISO_LINE]"
 else
@@ -405,6 +406,14 @@ browser_test() {  # browser_test <package> <tag>
   local st1; st1="$(call state --arg "$B")"
   log "launch state $B: $st1"
   adb exec-out screencap -p > "$OUT/b1-$T-launch.png" || true
+  # walk through first-run screens (Cromite "Continue", Firefox onboarding) so the page can show
+  for k in 1 2 3 4; do
+    uidump "$OUT/ui-fre-$T-$k.xml"
+    uitap "$OUT/ui-fre-$T-$k.xml" "Continue" || uitap "$OUT/ui-fre-$T-$k.xml" "Accept & continue" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "No thanks" || uitap "$OUT/ui-fre-$T-$k.xml" "Not now" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Skip" || uitap "$OUT/ui-fre-$T-$k.xml" "Got it" || break
+    sleep 4
+  done
   log "view: $(call view --arg "$B" --extra url:s:https://example.com/)"
   sleep 20
   adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true

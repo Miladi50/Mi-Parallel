@@ -57,6 +57,17 @@ public final class SpaceLog {
         return sRoot;
     }
 
+    private static volatile boolean sSecondary;
+
+    /** 1.6: set in a guest process that is not the app's main process (renderer, :service, :iso, …). */
+    public static void setSecondaryProcess(boolean secondary) {
+        sSecondary = secondary;
+    }
+
+    public static boolean isSecondaryProcess() {
+        return sSecondary;
+    }
+
     public static String processName() {
         return sProcess;
     }

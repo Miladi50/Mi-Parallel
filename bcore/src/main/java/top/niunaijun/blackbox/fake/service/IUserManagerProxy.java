@@ -40,7 +40,26 @@ public class IUserManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             args[0] = BlackBoxCore.getHostPkg();
-            return method.invoke(who, args);
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable e) {
+                return new android.os.Bundle();
+            }
+        }
+    }
+
+    /**
+     * 1.6: UserManager.getApplicationRestrictions(pkg) goes to getApplicationRestrictionsForUser(pkg, userId) on
+     * Android 14+. The system only lets the caller ask about its OWN package, and the guest's package is not the
+     * caller (the host is), so it threw "Only system may: get application restrictions for other user/app" — that
+     * killed Cromite (Chromium's policy reader) right after its first-run screen. A cloned app has no enterprise
+     * restrictions; answer with an empty Bundle, never with the host's.
+     */
+    @ProxyMethod("getApplicationRestrictionsForUser")
+    public static class GetApplicationRestrictionsForUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return new android.os.Bundle();
         }
     }
 

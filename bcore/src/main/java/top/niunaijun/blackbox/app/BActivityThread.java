@@ -367,15 +367,20 @@ public class BActivityThread extends IBActivityThread.Stub {
         long bindStart = System.currentTimeMillis();
         SpaceLog.i("process_bind", packageName, getUserId(), "binding " + processName + " pid=" + android.os.Process.myPid());
         top.niunaijun.blackbox.utils.HangWatchdog.setOwner(packageName, getUserId());
-        SpaceLog.state("launch", packageName, getUserId(), "binding", processName);
+        // 1.6: only the app's main process speaks for "how far did the launch get". A browser's renderer / content
+        // processes, a sync service or any other secondary process binding later must not overwrite the main
+        // process's "activity_resumed" (or turn the tile red with its own failure).
+        final boolean secondary = processName != null && !processName.equals(packageName);
+        SpaceLog.setSecondaryProcess(secondary);
+        if (!secondary) SpaceLog.state("launch", packageName, getUserId(), "binding", processName);
         try {
             handleBindApplicationInner(packageName, processName);
             SpaceLog.i("app_created", packageName, getUserId(), "Application.onCreate done in " + (System.currentTimeMillis() - bindStart) + " ms ("
                     + (mInitialApplication == null ? "?" : mInitialApplication.getClass().getName()) + ")");
-            SpaceLog.state("launch", packageName, getUserId(), "app_created", processName);
+            if (!secondary) SpaceLog.state("launch", packageName, getUserId(), "app_created", processName);
         } catch (Throwable t) {
             SpaceLog.e("bind_failed", packageName, getUserId(), "starting the app failed in " + processName, t);
-            SpaceLog.state("launch", packageName, getUserId(), "failed", String.valueOf(t));
+            if (!secondary) SpaceLog.state("launch", packageName, getUserId(), "failed", String.valueOf(t));
             if (t instanceof RuntimeException) throw (RuntimeException) t;
             if (t instanceof Error) throw (Error) t;
             throw new RuntimeException(t);

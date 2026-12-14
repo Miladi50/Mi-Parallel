@@ -79,6 +79,10 @@ public final class SpaceCrashRecorder implements Thread.UncaughtExceptionHandler
         SpaceLog.event("E", "crash", pkg, user, "uncaught " + throwable + " on " + (thread == null ? "?" : thread.getName())
                 + (f == null ? "" : " → " + f.getName()), throwable);
         if (pkg != null) CrashLoopGuard.recordCrash(pkg, user);
-        if (pkg != null) SpaceLog.state("launch", pkg, user, "crashed", String.valueOf(throwable) + (f == null ? "" : "|" + f.getName()));
+        boolean speaksForLaunch = !SpaceLog.isSecondaryProcess();
+        if (!speaksForLaunch) {
+            try { speaksForLaunch = isVisible(); } catch (Throwable ignored) { }
+        }
+        if (pkg != null && speaksForLaunch) SpaceLog.state("launch", pkg, user, "crashed", String.valueOf(throwable) + (f == null ? "" : "|" + f.getName()));
     }
 }

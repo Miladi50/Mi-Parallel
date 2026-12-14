@@ -78,7 +78,7 @@ public class BProcessManagerService implements ISystemService {
                 throw new RuntimeException("No processes available");
             }
             SpaceLog.i("process_start", packageName, userId, processName + " → stub :p" + bpid);
-            SpaceLog.state("launch", packageName, userId, "process_start", ":p" + bpid);
+            if (packageName.equals(processName)) SpaceLog.state("launch", packageName, userId, "process_start", ":p" + bpid);
             app = new ProcessRecord(info, processName);
             app.uid = Process.myUid();
             app.bpid = bpid;
