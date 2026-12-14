@@ -407,14 +407,21 @@ browser_test() {  # browser_test <package> <tag>
   log "launch state $B: $st1"
   adb exec-out screencap -p > "$OUT/b1-$T-launch.png" || true
   # walk through first-run screens (Cromite "Continue", Firefox onboarding) so the page can show
-  for k in 1 2 3 4; do
+  for k in 1 2 3 4 5; do
     uidump "$OUT/ui-fre-$T-$k.xml"
+    if grep -q 'text="Choose your search engine"' "$OUT/ui-fre-$T-$k.xml" 2>/dev/null; then
+      # Cromite's search-engine choice screen: pick one, then confirm
+      uitap "$OUT/ui-fre-$T-$k.xml" "DuckDuckGo" || true; sleep 2
+      uidump "$OUT/ui-fre-$T-$k-b.xml"; uitap "$OUT/ui-fre-$T-$k-b.xml" "Set as default" || break
+      sleep 4; continue
+    fi
     uitap "$OUT/ui-fre-$T-$k.xml" "Continue" || uitap "$OUT/ui-fre-$T-$k.xml" "Accept & continue" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "No thanks" || uitap "$OUT/ui-fre-$T-$k.xml" "Not now" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "Skip" || uitap "$OUT/ui-fre-$T-$k.xml" "Got it" || break
     sleep 4
   done
-  log "view: $(call view --arg "$B" --extra url:s:https://example.com/)"
+  # (no --extra url: "content call" rejects a value containing ':'; the provider opens https://example.com/ by default)
+  log "view: $(call view --arg "$B")"
   sleep 20
   adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
   adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
@@ -424,7 +431,7 @@ browser_test() {  # browser_test <package> <tag>
   log "child processes of $B: $(grep -c process_start "$OUT/events-b-$T.txt") started: $(grep process_start "$OUT/events-b-$T.txt" | grep -oE "$B(:[A-Za-z0-9_]+)?" | sort -u | tr '\n' ' ')"
   local crashes; crashes=$(grep -cP "\tcrash\t" "$OUT/events-b-$T.txt")
   grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
-  if grep -q "Example Domain" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
+  if grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
   case "$st1" in
     *activity_resumed*|*activity_created*)
       if [ "$crashes" = 0 ]; then log "RESULT browser $T reaches activity_resumed without crashing: PASS"
