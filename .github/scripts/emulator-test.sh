@@ -527,8 +527,9 @@ black_pid() { adb shell pidof "$HOST:black" 2>/dev/null | tr -d '\r' | awk '{pri
 rcv_count() {
   local p; p="$(black_pid)"
   if [ -z "$p" ]; then echo -1; return; fi
-  # distinct receivers (ReceiverList hashes): the resolver table repeats a receiver once per filter action
-  adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep -o "ReceiverList{[0-9a-f]* $p $HOST:black/" | sort -u | wc -l | tr -d ' '
+  # live receivers only: the "Registered Receivers:" section (history/resolver sections repeat old and per-action entries)
+  adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | awk '/Registered Receivers:/{f=1;next} /Receiver Resolver Table:/{f=0} f' \
+    | grep -oE "^ *\* ReceiverList\{[0-9a-f]+ $p $HOST:black/" | sort -u | wc -l | tr -d ' '
 }
 RCV_OK=0; GMS2_OK=0
 log "== engine receivers before: $(rcv_count)"
@@ -545,7 +546,7 @@ G2="$(call gms --arg off --extra user:i:1)"; log "Google services off in space 2
 G3="$(call gms --arg on --extra user:i:1)"; log "Google services on again in space 2: $G3"
 R1="$(rcv_count)"
 log "engine receivers after 10 add/remove + Google services on/off/on in space 2: $R1 (before $R0)"
-adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep "$HOST:black/" | head -20 > "$OUT/black-receivers.txt"
+adb shell dumpsys activity broadcasts > "$OUT/broadcasts-dump.txt" 2>&1
 if [ "$R1" -ge 0 ] && [ "$R1" -le 40 ] && [ "$R0" -ge 0 ] && [ "$R1" -le $((R0 + 3)) ]; then RCV_OK=1; fi
 log "RESULT engine receiver count stays bounded (before=$R0 after=$R1, limit 40): $([ "$RCV_OK" = 1 ] && echo PASS || echo FAIL)"
 case "$G1|$G3" in *SKIP*) GMS2_OK=1; log "RESULT Google services in space 2: SKIP (no Google services on this image)";;
@@ -591,7 +592,10 @@ SAVE_FLOW="not tried"
 if uitap "$OUT/ui/save-0.xml" "Save to device"; then
   sleep 5; uidump "$OUT/ui/save-1.xml"; adb exec-out screencap -p > "$OUT/ui/save-picker.png" || true
   if uitap "$OUT/ui/save-1.xml" "SAVE" || uitap "$OUT/ui/save-1.xml" "Save"; then
-    sleep 4; uidump "$OUT/ui/save-2.xml"; adb exec-out screencap -p > "$OUT/ui/save-done.png" || true
+    sleep 4; uidump "$OUT/ui/save-2.xml"
+    # Android 13+ asks before an app reads the device log (the report includes logcat, same as Share)
+    if uitap "$OUT/ui/save-2.xml" "Allow one-time access"; then sleep 6; uidump "$OUT/ui/save-2.xml"; fi
+    adb exec-out screencap -p > "$OUT/ui/save-done.png" || true
     if grep -q 'Report saved' "$OUT/ui/save-2.xml" 2>/dev/null; then SAVE_FLOW="snackbar 'Report saved' shown"
     else SAVE_FLOW="picker confirmed, snackbar not seen in the dump"; fi
   else SAVE_FLOW="picker opened, its Save button not found"; fi
