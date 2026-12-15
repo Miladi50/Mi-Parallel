@@ -40,8 +40,8 @@ android {
         // most guests. BlackBox / NewBlackbox / VirtualApp hosts all target 28 for the same reason. (Android 15+
         // still installs targetSdk >= 24 apps.)
         targetSdk = 28
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.8.0"
     }
     androidResources { localeFilters += listOf("fa", "en") }
     // Release: ARM (arm64-v8a + armeabi-v7a). The CI emulator test builds with -Pmp.abis=x86_64.

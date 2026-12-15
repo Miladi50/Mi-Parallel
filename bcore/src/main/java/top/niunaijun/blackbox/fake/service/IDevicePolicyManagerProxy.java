@@ -33,6 +33,29 @@ public class IDevicePolicyManagerProxy extends BinderInvocationStub {
         return false;
     }
 
+    /**
+     * 1.8: DevicePolicyManagerService checks that a caller package passed in a call belongs to the calling uid
+     * (getCallerIdentity). A clone passes its own package name, the caller is Mi Parallel's uid, so the call was
+     * refused — Chrome Canary crashed on "SecurityException: Caller with uid … is not com.chrome.canary" in
+     * getAccountTypesWithManagementDisabledAsUser when the user tapped "add account". Every call now carries
+     * Mi Parallel's package instead of the guest's, and a refusal comes back as the method's empty value.
+     */
+    @Override
+    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        if (args != null) {
+            String guest = top.niunaijun.blackbox.app.BActivityThread.getAppPackageName();
+            String host = top.niunaijun.blackbox.BlackBoxCore.getHostPkg();
+            for (int i = 0; i < args.length; i++) {
+                if (args[i] instanceof String && guest != null && guest.equals(args[i])) args[i] = host;
+            }
+        }
+        try {
+            return super.invoke(proxy, method, args);
+        } catch (SecurityException e) {
+            return IActivityManagerProxy.safeDefault(method, method.getName());
+        }
+    }
+
     @ProxyMethod("getStorageEncryptionStatus")
     public static class GetStorageEncryptionStatus extends MethodHook {
 

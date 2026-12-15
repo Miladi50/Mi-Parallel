@@ -306,9 +306,8 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public void unbindService(IBinder binder, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.unbindService(binder, userId);
-        }
+        // 1.8: no space-wide lock here (see ActiveServices.unbindService)
+        userSpace.mActiveServices.unbindService(binder, userId);
     }
 
     @Override

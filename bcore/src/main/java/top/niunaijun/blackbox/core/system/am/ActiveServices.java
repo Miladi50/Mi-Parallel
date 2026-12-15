@@ -146,7 +146,9 @@ public class ActiveServices {
                             @Override
                             public void binderDied() {
                                 binder.unlinkToDeath(this, 0);
-                                mConnectedServices.remove(binder);
+                                synchronized (mRunningServiceRecords) {
+                                    mConnectedServices.remove(binder);
+                                }
                             }
                         }, 0);
                     } catch (RemoteException e) {
@@ -167,14 +169,19 @@ public class ActiveServices {
     }
 
     public void unbindService(IBinder binder, int userId) {
-        ConnectedServiceRecord connectedService = mConnectedServices.get(binder);
-        if (connectedService == null) {
-            return;
+        // 1.8: only the record maps are touched here, under their own lock; the caller no longer holds the space-wide
+        // service lock, which bindService keeps while a stub process starts (hundreds of ms, seconds while Google Play
+        // services restarts). Telegraph's main thread waited 4 s in unbindService behind such a start.
+        synchronized (mRunningServiceRecords) {
+            ConnectedServiceRecord connectedService = mConnectedServices.get(binder);
+            if (connectedService == null) {
+                return;
+            }
+            RunningServiceRecord runningServiceRecord = getOrCreateRunningServiceRecord(connectedService.mIntent);
+            runningServiceRecord.mConnectedServiceRecord = null;
+            runningServiceRecord.mBindCount.decrementAndGet();
+            mConnectedServices.remove(binder);
         }
-        RunningServiceRecord runningServiceRecord = getOrCreateRunningServiceRecord(connectedService.mIntent);
-        runningServiceRecord.mConnectedServiceRecord = null;
-        runningServiceRecord.mBindCount.decrementAndGet();
-        mConnectedServices.remove(binder);
     }
 
     public void stopServiceToken(ComponentName className, IBinder token, int userId) {
@@ -226,18 +233,22 @@ public class ActiveServices {
     }
 
     private RunningServiceRecord getOrCreateRunningServiceRecord(Intent intent) {
-        RunningServiceRecord runningServiceRecord = findRunningServiceRecord(intent);
-        if (runningServiceRecord == null) {
-            runningServiceRecord = new RunningServiceRecord();
-            runningServiceRecord.mIntent = intent;
-            mRunningServiceRecords.put(new Intent.FilterComparison(intent), runningServiceRecord);
-            mRunningTokens.put(runningServiceRecord, runningServiceRecord);
+        synchronized (mRunningServiceRecords) {
+            RunningServiceRecord runningServiceRecord = findRunningServiceRecord(intent);
+            if (runningServiceRecord == null) {
+                runningServiceRecord = new RunningServiceRecord();
+                runningServiceRecord.mIntent = intent;
+                mRunningServiceRecords.put(new Intent.FilterComparison(intent), runningServiceRecord);
+                mRunningTokens.put(runningServiceRecord, runningServiceRecord);
+            }
+            return runningServiceRecord;
         }
-        return runningServiceRecord;
     }
 
     private RunningServiceRecord findRunningServiceRecord(Intent intent) {
-        return mRunningServiceRecords.get(new Intent.FilterComparison(intent));
+        synchronized (mRunningServiceRecords) {
+            return mRunningServiceRecords.get(new Intent.FilterComparison(intent));
+        }
     }
 
     private RunningServiceRecord findRunningServiceByToken(IBinder token) {

@@ -111,20 +111,58 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             Slog.w(TAG, "ActivityManager invoke: SecurityException in " + methodName + ", returning safe default", e);
             
             
-            if (methodName.startsWith("set") || methodName.startsWith("update")) {
-                return null; 
-            } else if (methodName.startsWith("get") || methodName.startsWith("query")) {
-                return null; 
-            } else if (methodName.startsWith("start") || methodName.startsWith("bind")) {
-                return false; 
-            } else if (methodName.startsWith("stop") || methodName.startsWith("unbind")) {
-                return true; 
-            } else {
-                return null; 
-            }
+            // 1.8: the default must match the method's return type. Returning null for an int (getUidProcessState,
+            // bindServiceInstance) made the framework's proxy throw "NullPointerException: Expected to unbox a 'int'
+            // primitive type but was returned null" inside the guest — Google Play services in the space crashed that
+            // way in ActivityManager.getUidImportance.
+            return safeDefault(method, methodName);
         } catch (Exception e) {
             Slog.e(TAG, "ActivityManager invoke: Unexpected error in " + method.getName(), e);
             return super.invoke(proxy, method, args);
+        }
+    }
+
+    /** 1.8: a value of the method's own return type for a call the system refused. */
+    static Object safeDefault(Method method, String methodName) {
+        Class<?> rt = method.getReturnType();
+        if (rt == void.class) return null;
+        if (rt == boolean.class) {
+            return methodName.startsWith("stop") || methodName.startsWith("unbind");
+        }
+        if (rt == int.class) {
+            // getUidProcessState: PROCESS_STATE_NONEXISTENT (20) = "not running", never a crash
+            if ("getUidProcessState".equals(methodName)) return 20;
+            return 0;
+        }
+        if (rt == long.class) return 0L;
+        if (rt == float.class) return 0f;
+        if (rt == double.class) return 0d;
+        if (rt == short.class) return (short) 0;
+        if (rt == byte.class) return (byte) 0;
+        if (rt == char.class) return (char) 0;
+        if (rt == java.util.List.class) return new java.util.ArrayList<>();
+        if (rt.isArray()) return java.lang.reflect.Array.newInstance(rt.getComponentType(), 0);
+        return null;
+    }
+
+    /**
+     * 1.8: getUidProcessState(uid, callingPackage) — the system checks that callingPackage belongs to the caller's uid,
+     * so a guest's own package name was refused (Google Play services' location service crashed on it).
+     */
+    @ProxyMethod("getUidProcessState")
+    public static class GetUidProcessState extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null) {
+                for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof String) args[i] = BlackBoxCore.getHostPkg();
+                }
+            }
+            try {
+                return method.invoke(who, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                return 20; // PROCESS_STATE_NONEXISTENT
+            }
         }
     }
 
@@ -428,7 +466,29 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
                 if (proxyIntent != null) {
                     args[2] = proxyIntent;
-                    return method.invoke(who, args);
+                    Object r;
+                    try {
+                        r = method.invoke(who, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        if (!(e.getCause() instanceof SecurityException)) throw e;
+                        r = -1;
+                        Slog.w(TAG, "stub bind refused: " + e.getCause());
+                    }
+                    // 1.8: the system refused the bind to Mi Parallel's own stub service (seen on a Xiaomi phone while
+                    // a browser's renderer was restarting in a stub another app had just left). The framework turns a
+                    // negative result into "SecurityException: Not allowed to bind to service" and Brave died on it;
+                    // hand the guest a plain failed bind (false) instead, which every client already handles.
+                    if (r instanceof Integer && (Integer) r < 0) {
+                        try {
+                            top.niunaijun.blackbox.utils.SpaceLog.w("bind_refused", BActivityThread.getAppPackageName(), userId,
+                                    "system refused bind " + (intent.getComponent() != null ? intent.getComponent().flattenToShortString() : intent.getAction())
+                                            + " -> " + (proxyIntent.getComponent() != null ? proxyIntent.getComponent().getShortClassName() : "?")
+                                            + " (result " + r + "); reported as a failed bind", null);
+                        } catch (Throwable ignored) {
+                        }
+                        return 0;
+                    }
+                    return r;
                 }
             }
             return method.invoke(who, args);

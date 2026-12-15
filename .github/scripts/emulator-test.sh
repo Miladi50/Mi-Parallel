@@ -90,6 +90,16 @@ REP="$(guest_report)"
 log "guest report (bypass off): $REP"
 # 1.6: the isolated-service bind reports asynchronously; take it now, before any "logcat -c" below
 ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
+# 1.8: renderer churn (bind isolated service, kill it while bound, unbind, next); report comes after ~6 rounds
+CHURN_LINE=""
+for t in $(seq 1 30); do
+  CHURN_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'MP_ISO_CHURN' | tail -1)"
+  [ -n "$CHURN_LINE" ] && break
+  [ "${SDK:-0}" -ge 29 ] 2>/dev/null || break
+  sleep 1
+done
+adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_ISO_CHURN' | tail -8 | tee -a "$SUMMARY"
+adb logcat -d 2>/dev/null | tr -d '\r' | grep -E '\[(stale_service|slot_conflict|bind_refused)\]' | tail -6 | cut -c1-300 | tee -a "$SUMMARY"
 # 1.7: Pairip-style licence bind and the engine's route to the phone's Play Store; also taken before any "logcat -c"
 sleep 2
 LIC_CALL="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_LIC_CALL | tail -1)"
@@ -347,7 +357,7 @@ fi
 #     alternative icons); the launch above already went through them. It must have used the ENABLED alias.
 # (b) RoleManager: the guest calls RoleManager.isRoleHeld(ROLE_BROWSER) uncaught in onCreate (Firefox's crash).
 # (c) isolated service with an instance name: the Chromium/GeckoView renderer bind path.
-ALIAS_OK=0; ROLE_OK=1; ISO_OK=1
+ALIAS_OK=0; ROLE_OK=1; ISO_OK=1; ISO_CHURN_OK=1
 case "$REP" in *"MP_LAUNCHED_AS=.Launcher"*) ALIAS_OK=1;; esac
 log "RESULT launcher activity-alias (enabled one picked): $([ "$ALIAS_OK" = 1 ] && echo PASS || echo FAIL) [$(echo "$REP" | grep -o 'MP_LAUNCHED_AS=[^ ]*')]"
 if [ "${SDK:-0}" -ge 29 ] 2>/dev/null; then
@@ -355,6 +365,9 @@ if [ "${SDK:-0}" -ge 29 ] 2>/dev/null; then
   log "RESULT RoleManager.isRoleHeld inside the space: $([ "$ROLE_OK" = 1 ] && echo PASS || echo FAIL)"
   case "$ISO_LINE" in *MP_ISO_OK*) ISO_OK=1;; *) ISO_OK=0;; esac
   log "RESULT bindIsolatedService with an instance name: $([ "$ISO_OK" = 1 ] && echo PASS || echo FAIL) [$ISO_LINE]"
+  CH_OK_N="$(echo "$CHURN_LINE" | grep -o 'ok=[0-9]*' | cut -d= -f2)"
+  if [ -n "$CH_OK_N" ] && [ "$CH_OK_N" -ge 5 ]; then ISO_CHURN_OK=1; else ISO_CHURN_OK=0; fi
+  log "RESULT renderer churn (isolated service killed while bound, rebound 6x): $([ "$ISO_CHURN_OK" = 1 ] && echo PASS || echo FAIL) [${CHURN_LINE:-no report}]"
 else
   log "RESULT RoleManager / bindIsolatedService: SKIP (SDK ${SDK:-?} < 29)"
 fi
@@ -503,11 +516,26 @@ log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
 
+# ---- 1.8: Reports screen shows app names (labels), not package names ------------------------------------------
+UI_LABEL_OK=0
+log "== Reports screen (labels instead of package names)"
+mkdir -p "$OUT/ui"
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs >/dev/null 2>&1; sleep 6
+adb exec-out screencap -p > "$OUT/ui/reports-overview.png" || true
+uidump "$OUT/ui/reports-overview.xml"
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs --es log_pkg "$GUEST" >/dev/null 2>&1; sleep 4
+adb exec-out screencap -p > "$OUT/ui/reports-app.png" || true
+uidump "$OUT/ui/reports-app.xml"
+if grep -q 'text="MP Guest Test"' "$OUT/ui/reports-overview.xml" 2>/dev/null && grep -q 'MP Guest Test' "$OUT/ui/reports-app.xml" 2>/dev/null; then UI_LABEL_OK=1; fi
+log "INFO reports overview texts: $(grep -o 'text="[^"]\{1,40\}"' "$OUT/ui/reports-overview.xml" 2>/dev/null | head -24 | tr '\n' ' ')"
+log "RESULT Reports screen shows the app's name (MP Guest Test) in the overview and the app view: $([ "$UI_LABEL_OK" = 1 ] && echo PASS || echo FAIL)"
+
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -516,4 +544,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$PROFILE_OK" = 1 ] && [ "$RESET_OK" = 1 ] && [ "$GROUP_OK" = 1 ] \
   && [ "$ALIAS_OK" = 1 ] && [ "$ROLE_OK" = 1 ] && [ "$ISO_OK" = 1 ] && [ "$UPD_RUN_OK" = 1 ] && [ "$UPD_COLD_OK" = 1 ] \
   && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ] \
-  && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ]
+  && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ] \
+  && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ]

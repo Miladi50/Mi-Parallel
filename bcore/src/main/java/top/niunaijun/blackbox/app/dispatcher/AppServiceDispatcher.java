@@ -222,6 +222,7 @@ public class AppServiceDispatcher {
         if (record != null && record.getService() != null) {
             return record.getService();
         }
+        if (!ownsThisProcess(proxyServiceRecord)) return null;
         Service service = BlackBoxCore.currentActivityThread().createService(serviceInfo, token);
         if (service == null)
             return null;
@@ -229,5 +230,48 @@ public class AppServiceDispatcher {
         record.setService(service);
         mService.put(new Intent.FilterComparison(intent), record);
         return service;
+    }
+
+    private static boolean sSelfKillScheduled;
+
+    /**
+     * 1.8: is this stub process really the one the engine gave to the service's app?
+     *
+     * <p>When a stub process dies while a guest is still bound to one of its services, the SYSTEM restarts that stub
+     * service in a fresh process on its own. The engine never set that process up, yet the old code turned it into the
+     * guest anyway — while the engine might already have given the same slot to another app. That is how Brave's and
+     * Chrome Dev's renderers and Google Play services ended up sharing processes on the user's phone. Now such a process
+     * first asks the engine to register it (refused when the slot or the guest process is taken); if it is still not
+     * set up for this app, it hosts nothing and quits a few seconds later.
+     */
+    private static boolean ownsThisProcess(ProxyServiceRecord r) {
+        ServiceInfo si = r.mServiceInfo;
+        top.niunaijun.blackbox.entity.AppConfig cfg = top.niunaijun.blackbox.app.BActivityThread.getAppConfig();
+        if (cfg == null) {
+            try {
+                BlackBoxCore.getBActivityManager().restartProcess(si.packageName, si.processName, r.mUserId);
+            } catch (Throwable ignored) {
+            }
+            cfg = top.niunaijun.blackbox.app.BActivityThread.getAppConfig();
+        }
+        if (cfg != null && si.packageName.equals(cfg.packageName)
+                && (si.processName == null || cfg.processName == null || si.processName.equals(cfg.processName))) {
+            return true;
+        }
+        try {
+            top.niunaijun.blackbox.utils.SpaceLog.w("stale_service", si.packageName, r.mUserId,
+                    "system restarted " + si.name + " (" + si.processName + ") in a stub that "
+                            + (cfg == null ? "the engine did not set up" : "hosts " + cfg.processName) + "; not started", null);
+        } catch (Throwable ignored) {
+        }
+        if (cfg == null && !sSelfKillScheduled) {
+            sSelfKillScheduled = true;
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (top.niunaijun.blackbox.app.BActivityThread.getAppConfig() == null) {
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                }
+            }, 5000);
+        }
+        return false;
     }
 }

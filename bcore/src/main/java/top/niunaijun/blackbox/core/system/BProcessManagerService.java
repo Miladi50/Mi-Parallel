@@ -105,21 +105,63 @@ public class BProcessManagerService implements ISystemService {
         return app;
     }
 
+    /** 1.8: when each stub slot was last released (its process died), for {@link #getUsingBPidL}. */
+    private final Map<Integer, Long> mReleasedAt = new HashMap<>();
+    private int mLastBpid = -1;
+    /** A slot freed less than this long ago is not handed out again (the system may still be restarting it). */
+    private static final long SLOT_QUARANTINE_MS = 3000L;
+
+    /**
+     * Picks a free stub process slot.
+     *
+     * <p>1.8: the slot must be free in every sense, not only absent from getRunningAppProcesses. On the user's Xiaomi
+     * phone (report 15:27) a slot was handed to a second app while the first one still lived there — a hung Kuku TV
+     * that the system no longer listed, or a renderer slot the system was busy restarting — and two apps shared one
+     * process: Brave's and Chrome Dev's renderers killed each other a dozen times, then the system refused the bind and
+     * Brave crashed. Now a slot is skipped while the engine still has a live record on it, while the system lists it,
+     * and for {@link #SLOT_QUARANTINE_MS} after it was released; slots are handed out round-robin.
+     */
     private int getUsingBPidL() {
         ActivityManager manager = (ActivityManager) BlackBoxCore.getContext().getSystemService(Context.ACTIVITY_SERVICE);
-        List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
         Set<Integer> usingPs = new HashSet<>();
-        for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
-            int i = parseBPid(runningAppProcess.processName);
-            usingPs.add(i);
+        try {
+            List<ActivityManager.RunningAppProcessInfo> runningAppProcesses = manager.getRunningAppProcesses();
+            if (runningAppProcesses != null) {
+                for (ActivityManager.RunningAppProcessInfo runningAppProcess : runningAppProcesses) {
+                    usingPs.add(parseBPid(runningAppProcess.processName));
+                }
+            }
+        } catch (Throwable ignored) {
         }
-        for (int i = 0; i < ProxyManifest.FREE_COUNT; i++) {
-            if (usingPs.contains(i)) {
+        synchronized (mPidsSelfLocked) {
+            for (ProcessRecord r : mPidsSelfLocked) usingPs.add(r.bpid);
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        int fallback = -1;
+        for (int k = 1; k <= ProxyManifest.FREE_COUNT; k++) {
+            int i = (mLastBpid + k) % ProxyManifest.FREE_COUNT;
+            if (usingPs.contains(i)) continue;
+            Long released = mReleasedAt.get(i);
+            if (released != null && now - released < SLOT_QUARANTINE_MS) {
+                if (fallback == -1) fallback = i;
                 continue;
             }
+            mLastBpid = i;
             return i;
         }
-        return -1;
+        if (fallback != -1) mLastBpid = fallback;
+        return fallback;
+    }
+
+    /** 1.8: a live record (engine-side) already sitting on this slot, other than {@code self}. */
+    private ProcessRecord liveRecordOnSlotL(int bpid, ProcessRecord self) {
+        synchronized (mPidsSelfLocked) {
+            for (ProcessRecord r : mPidsSelfLocked) {
+                if (r != self && r.bpid == bpid && (r.bActivityThread == null
+                        || r.bActivityThread.asBinder().isBinderAlive())) return r;
+            }
+        }
+        return null;
     }
 
     public void restartAppProcess(String packageName, String processName, int userId) {
@@ -130,6 +172,22 @@ public class BProcessManagerService implements ISystemService {
             if (app == null) {
                 String stubProcessName = getProcessName(BlackBoxCore.getContext(), callingPid);
                 int bpid = parseBPid(stubProcessName);
+                if (bpid < 0) return;
+                // 1.8: a stub the system restarted on its own (a service whose process died while still bound) must not
+                // take over a slot the engine has given to another app, and must not become a second copy of a guest
+                // process that already runs elsewhere — that is how two apps ended up sharing one process.
+                ProcessRecord owner = liveRecordOnSlotL(bpid, null);
+                if (owner != null) {
+                    SpaceLog.w("slot_conflict", packageName, userId, "stub :p" + bpid + " restarted by the system for "
+                            + processName + " but it now belongs to " + owner.processName + "; not reused", null);
+                    return;
+                }
+                ProcessRecord existing = findProcessRecord(packageName, processName, userId);
+                if (existing != null && existing.bActivityThread != null && existing.bpid != bpid) {
+                    SpaceLog.w("slot_conflict", packageName, userId, processName + " already runs in stub :p"
+                            + existing.bpid + "; the system's restart in :p" + bpid + " is not used", null);
+                    return;
+                }
                 startProcessLocked(packageName, processName, userId, bpid, callingPid);
             }
         }
@@ -207,6 +265,7 @@ public class BProcessManagerService implements ISystemService {
                 }
             }
             mPidsSelfLocked.remove(record);
+            mReleasedAt.put(record.bpid, android.os.SystemClock.elapsedRealtime());
 
             removeProc(record);
             BNotificationManagerService.get().deletePackageNotification(record.getPackageName(), record.userId);

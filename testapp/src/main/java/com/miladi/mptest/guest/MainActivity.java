@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.os.LocaleList;
 import android.os.Looper;
 import android.util.Log;
@@ -81,6 +83,7 @@ public class MainActivity extends Activity {
                         getMainExecutor(), new android.content.ServiceConnection() {
                             @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
                                 Log.i(TAG, "GUEST_ISO MP_ISO_OK connected " + n.getShortClassName());
+                                churn(0, 0, 0);
                             }
                             @Override public void onServiceDisconnected(android.content.ComponentName n) { }
                         });
@@ -266,5 +269,58 @@ public class MainActivity extends Activity {
     private void line(String s) {
         report.append(s).append('\n');
         text.setText(report.toString());
+    }
+
+    /**
+     * 1.8: renderer churn, the way Chromium restarts renderers: bind an isolated service with a new instance name,
+     * kill its process while still bound, unbind, bind the next one. Every round must connect again; the engine must
+     * never hand a dying or system-restarted stub to the next bind (Brave crashed on "Not allowed to bind" after this).
+     */
+    private static final int CHURN_ROUNDS = 6;
+
+    private void churn(int round, int ok, int failed) {
+        if (round >= CHURN_ROUNDS) {
+            Log.i(TAG, "GUEST_ISO_CHURN MP_ISO_CHURN ok=" + ok + "/" + CHURN_ROUNDS + " failed=" + failed);
+            return;
+        }
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final boolean[] done = {false};
+        final android.content.ServiceConnection[] holder = new android.content.ServiceConnection[1];
+        holder[0] = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName n, android.os.IBinder b) {
+                if (done[0]) return;
+                done[0] = true;
+                try {
+                    Parcel d = Parcel.obtain();
+                    b.transact(IsoService.DIE, d, null, IBinder.FLAG_ONEWAY);
+                    d.recycle();
+                } catch (Throwable ignored) {
+                }
+                h.postDelayed(() -> {
+                    try { unbindService(holder[0]); } catch (Throwable ignored) { }
+                    h.postDelayed(() -> churn(round + 1, ok + 1, failed), 300);
+                }, 300);
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName n) { }
+        };
+        boolean requested;
+        try {
+            requested = bindIsolatedService(new Intent(this, IsoService.class), BIND_AUTO_CREATE, "churn" + round,
+                    getMainExecutor(), holder[0]);
+        } catch (Throwable t) {
+            Log.i(TAG, "GUEST_ISO_CHURN round " + round + " threw " + t);
+            requested = false;
+        }
+        if (!requested) {
+            churn(round + 1, ok, failed + 1);
+            return;
+        }
+        h.postDelayed(() -> {
+            if (done[0]) return;
+            done[0] = true;
+            Log.i(TAG, "GUEST_ISO_CHURN round " + round + " did not connect in 8 s");
+            try { unbindService(holder[0]); } catch (Throwable ignored) { }
+            churn(round + 1, ok, failed + 1);
+        }, 8000);
     }
 }
