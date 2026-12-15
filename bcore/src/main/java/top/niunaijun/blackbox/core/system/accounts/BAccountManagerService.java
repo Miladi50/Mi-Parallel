@@ -201,15 +201,19 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     @Override
     public AuthenticatorDescription[] getAuthenticatorTypes(int userId) throws RemoteException {
         
-        BUserAccounts userAccounts = getUserAccounts(userId);
+        // Mi Parallel 1.10: like Android, every authenticator installed in this space (upstream listed only the types
+        // that already had an account, so an app could never see its own authenticator before its first sign-in).
         List<AuthenticatorDescription> authenticatorDescriptions = new ArrayList<>();
-        synchronized (userAccounts.lock) {
-            for (BAccount account : userAccounts.accounts) {
-                AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(account.account.type);
-                if (authenticatorInfo != null) {
-                    authenticatorDescriptions.add(authenticatorInfo.desc);
-                }
+        for (AuthenticatorInfo info : mAuthenticatorCache.authenticators.values()) {
+            if (info == null || info.desc == null) continue;
+            String pkg = info.desc.packageName;
+            boolean installed;
+            try {
+                installed = pkg != null && mPms.isInstalled(pkg, userId);
+            } catch (Throwable t) {
+                installed = true;
             }
+            if (installed) authenticatorDescriptions.add(info.desc);
         }
         return authenticatorDescriptions.toArray(new AuthenticatorDescription[]{});
     }
@@ -1374,7 +1378,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     }
 
     private static final class AuthenticatorCache {
-        final Map<String, AuthenticatorInfo> authenticators = new HashMap<>();
+        final Map<String, AuthenticatorInfo> authenticators = new java.util.concurrent.ConcurrentHashMap<>();
     }
 
     private static AuthenticatorDescription parseAuthenticatorDescription(Resources resources, String packageName,
@@ -1398,15 +1402,33 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         }
     }
 
-    public void loadAuthenticatorCache(String packageName) {
-        mAuthenticatorCache.authenticators.clear();
+    /**
+     * Mi Parallel 1.10: upstream cleared the WHOLE cache and then loaded only {@code packageName}'s authenticators on
+     * every package install, so after installing any app (or Google services, or the same app in another space) every
+     * other app's account type was gone until the engine restarted: addAccount / getAuthToken for those types failed
+     * and "reset to factory" could not find the app's accounts. A package install now replaces only that package's
+     * entries; a full reload (null) builds a new map and swaps it in.
+     */
+    public synchronized void loadAuthenticatorCache(String packageName) {
         Intent intent = new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT);
         if (packageName != null) {
             intent.setPackage(packageName);
         }
+        Map<String, AuthenticatorInfo> fresh = new HashMap<>();
         generateServicesMap(
                 mPms.queryIntentServices(intent, PackageManager.GET_META_DATA, BUserHandle.USER_ALL),
-                mAuthenticatorCache.authenticators, new RegisteredServicesParser());
+                fresh, new RegisteredServicesParser());
+        Map<String, AuthenticatorInfo> map = mAuthenticatorCache.authenticators;
+        if (packageName == null) {
+            map.keySet().retainAll(fresh.keySet());
+        } else {
+            java.util.Iterator<Map.Entry<String, AuthenticatorInfo>> it = map.entrySet().iterator();
+            while (it.hasNext()) {
+                AuthenticatorInfo ai = it.next().getValue();
+                if (ai != null && ai.desc != null && packageName.equals(ai.desc.packageName)) it.remove();
+            }
+        }
+        map.putAll(fresh);
     }
 
     private void generateServicesMap(List<ResolveInfo> services, Map<String, AuthenticatorInfo> map,

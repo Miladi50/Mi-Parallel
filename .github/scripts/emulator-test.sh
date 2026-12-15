@@ -563,7 +563,9 @@ call events --extra lines:i:300 | grep -E $'\t(receivers|install_failed|monitor_
 FRE_OK=0
 log "== first-run screen completes through its PendingIntent"
 adb logcat -c || true
+# start from Mi Parallel in the foreground (right after HOME Android defers background activity starts ~5 s)
 adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 3
 log "fre: $(call fre --arg "$GUEST")"
 sleep 7
 uidump "$OUT/ui-fre-guest-1.xml"; adb exec-out screencap -p > "$OUT/fre-guest-1.png" || true
