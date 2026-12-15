@@ -527,7 +527,8 @@ black_pid() { adb shell pidof "$HOST:black" 2>/dev/null | tr -d '\r' | awk '{pri
 rcv_count() {
   local p; p="$(black_pid)"
   if [ -z "$p" ]; then echo -1; return; fi
-  adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep -c "ReceiverList{[^ ]* $p $HOST:black/"
+  # distinct receivers (ReceiverList hashes): the resolver table repeats a receiver once per filter action
+  adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep -o "ReceiverList{[0-9a-f]* $p $HOST:black/" | sort -u | wc -l | tr -d ' '
 }
 RCV_OK=0; GMS2_OK=0
 log "== engine receivers before: $(rcv_count)"
@@ -583,6 +584,7 @@ log "RESULT Reports screen shows the app's name (MP Guest Test) in the overview 
 SAVE_BTN_OK=0
 grep -q 'text="Save to device"' "$OUT/ui/reports-overview.xml" 2>/dev/null && SAVE_BTN_OK=1
 log "RESULT Reports screen has the Save to device button: $([ "$SAVE_BTN_OK" = 1 ] && echo PASS || echo FAIL)"
+adb shell am force-stop "$HOST"; sleep 1
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs >/dev/null 2>&1; sleep 4
 uidump "$OUT/ui/save-0.xml"
 SAVE_FLOW="not tried"
