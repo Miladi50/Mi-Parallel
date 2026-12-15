@@ -448,9 +448,9 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             if (store.gmsSupported) {
                 SwitchLine(R.drawable.ms_public, stringResource(R.string.space_gms), stringResource(R.string.space_gms_sub), gms) { on ->
                     scope.launch {
-                        val ok = if (on) store.installGms(space.id) else store.removeGms(space.id)
+                        val reason = if (on) store.installGms(space.id) else store.removeGms(space.id)
                         gms = store.gmsInstalled(space.id)
-                        if (!ok) Toast.makeText(context, R.string.space_gms_failed, Toast.LENGTH_LONG).show()
+                        if (reason != null) Toast.makeText(context, context.getString(R.string.space_gms_failed_reason, reason), Toast.LENGTH_LONG).show()
                     }
                 }
             }

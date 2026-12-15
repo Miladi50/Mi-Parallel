@@ -47,7 +47,10 @@ public abstract class ClassInvocationStub implements InvocationHandler, IInjectH
         if (mBase == null) {
             return;
         }
-        mProxyInvocation = Proxy.newProxyInstance(mBase.getClass().getClassLoader(), MethodParameterUtils.getAllInterface(mBase.getClass()), this);
+        final InvocationHandler self = this;
+        // 1.9: whatever a hook returns is fitted to the real method's return type (SyncNotedAppOp, boxed ints...)
+        mProxyInvocation = Proxy.newProxyInstance(mBase.getClass().getClassLoader(), MethodParameterUtils.getAllInterface(mBase.getClass()),
+                (proxy, method, args) -> ReturnTypes.fit(method, self.invoke(proxy, method, args), args));
         if (!onlyProxy) {
             inject(mBase, mProxyInvocation);
         }

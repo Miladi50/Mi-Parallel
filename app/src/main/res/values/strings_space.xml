@@ -123,4 +123,5 @@
     <string name="space_lock_all">Lock every app in this space</string>
     <string name="space_lock_all_sub">Each one asks for your Mi Parallel PIN before it opens</string>
     <string name="space_lock_all_done">%1$d apps locked</string>
+    <string name="space_gms_failed_reason">Google services could not be changed in this space: %1$s</string>
 </resources>

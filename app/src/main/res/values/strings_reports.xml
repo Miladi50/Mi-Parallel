@@ -68,4 +68,7 @@
     <string name="rp_space">Space %1$d</string>
     <string name="rp_mi_parallel">Mi Parallel</string>
     <string name="rp_just_now">Just now</string>
+    <string name="rp_save">Save to device</string>
+    <string name="rp_save_done">Report saved</string>
+    <string name="rp_save_failed">The report could not be saved</string>
 </resources>

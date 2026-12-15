@@ -130,6 +130,16 @@ object LogStore {
         context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** 1.9: writes the report zip to a document the user picked (Storage Access Framework, no permission needed). */
+    fun saveTo(context: Context, file: File, target: android.net.Uri): Long {
+        val out = context.contentResolver.openOutputStream(target, "wt") ?: error("cannot open the chosen file")
+        return out.use { o -> file.inputStream().use { it.copyTo(o) } }
+    }
+
+    /** Default file name for "Save to device": miparallel-report-<timestamp>.zip */
+    fun saveName(): String = "miparallel-report-" +
+        java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".zip"
+
     /** Copies one crash report to the share folder (FileProvider only serves cache/reports). */
     fun shareable(context: Context, f: File): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }

@@ -68,4 +68,7 @@
     <string name="rp_space">فضای %1$d</string>
     <string name="rp_mi_parallel">می پارالل</string>
     <string name="rp_just_now">همین الان</string>
+    <string name="rp_save">ذخیره در دستگاه</string>
+    <string name="rp_save_done">گزارش ذخیره شد</string>
+    <string name="rp_save_failed">ذخیرهٔ گزارش ممکن نشد</string>
 </resources>

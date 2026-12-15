@@ -49,9 +49,8 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public ComponentName startService(Intent intent, String resolvedType, boolean requireForeground, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
-        }
+        // 1.9: no space-wide lock (see bindService)
+        userSpace.mActiveServices.startService(intent, resolvedType, requireForeground, userId);
         return null;
     }
 
@@ -290,17 +289,15 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public int stopService(Intent intent, String resolvedType, int userId) {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.stopService(intent, resolvedType, userId);
-        }
+        // 1.9: no space-wide lock; ActiveServices guards its records itself and the process start runs unlocked
+        return userSpace.mActiveServices.stopService(intent, resolvedType, userId);
     }
 
     @Override
     public Intent bindService(Intent service, IBinder binder, String resolvedType, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            return userSpace.mActiveServices.bindService(service, binder, resolvedType, userId);
-        }
+        // 1.9: no space-wide lock; ActiveServices guards its records itself and the process start runs unlocked
+        return userSpace.mActiveServices.bindService(service, binder, resolvedType, userId);
     }
 
     @Override
@@ -313,9 +310,8 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     @Override
     public void stopServiceToken(ComponentName className, IBinder token, int userId) throws RemoteException {
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
-        synchronized (userSpace.mActiveServices) {
-            userSpace.mActiveServices.stopServiceToken(className, token, userId);
-        }
+        // 1.9: no space-wide lock; ActiveServices guards its records itself and the process start runs unlocked
+        userSpace.mActiveServices.stopServiceToken(className, token, userId);
     }
 
     @Override

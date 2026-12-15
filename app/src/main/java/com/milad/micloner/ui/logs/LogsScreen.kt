@@ -1,6 +1,10 @@
 package com.milad.micloner.ui.logs
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import android.graphics.Bitmap
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -169,6 +173,20 @@ fun LogsScreen(target: LogsTarget) {
     var openCrash by remember { mutableStateOf<File?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    // 1.9: "Save to device" — the same zip, written where the user picks (ACTION_CREATE_DOCUMENT, no permission)
+    var saving by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        saving = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { LogStore.saveTo(context, LogStore.buildReport(context, summary(store)), uri) }.isSuccess
+            }
+            saving = false
+            snackbar.showSnackbar(context.getString(if (ok) R.string.rp_save_done else R.string.rp_save_failed))
+        }
+    }
     LaunchedEffect(target) {
         val f = target.file ?: return@LaunchedEffect
         val file = File(File(LogStore.root(context), "crashes"), f)
@@ -228,21 +246,33 @@ fun LogsScreen(target: LogsTarget) {
                 }
             }
             item(key = "share") {
-                FilledTonalButton(
-                    enabled = !sharing,
-                    onClick = {
-                        sharing = true
-                        scope.launch {
-                            val f = withContext(Dispatchers.IO) { runCatching { LogStore.buildReport(context, summary(store)) }.getOrNull() }
-                            sharing = false
-                            if (f == null) Toast.makeText(context, R.string.logs_share_failed, Toast.LENGTH_LONG).show()
-                            else runCatching { LogStore.share(context, f, context.getString(R.string.logs_share)) }
-                        }
-                    },
-                    shape = CircleShape, modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) {
-                    Icon(painterResource(R.drawable.ms_share), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (sharing) R.string.logs_preparing else R.string.logs_share))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        enabled = !sharing,
+                        onClick = {
+                            sharing = true
+                            scope.launch {
+                                val f = withContext(Dispatchers.IO) { runCatching { LogStore.buildReport(context, summary(store)) }.getOrNull() }
+                                sharing = false
+                                if (f == null) Toast.makeText(context, R.string.logs_share_failed, Toast.LENGTH_LONG).show()
+                                else runCatching { LogStore.share(context, f, context.getString(R.string.logs_share)) }
+                            }
+                        },
+                        shape = CircleShape, modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ms_share), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (sharing) R.string.logs_preparing else R.string.logs_share), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        enabled = !saving,
+                        onClick = { runCatching { saveLauncher.launch(LogStore.saveName()) }.onFailure {
+                            scope.launch { snackbar.showSnackbar(context.getString(R.string.rp_save_failed)) }
+                        } },
+                        shape = CircleShape, modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ms_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (saving) R.string.logs_preparing else R.string.rp_save), maxLines = 1)
+                    }
                 }
             }
             item(key = "tabs") {
@@ -310,6 +340,7 @@ fun LogsScreen(target: LogsTarget) {
                 items(events.take(1500), key = null) { e -> EventCard(e, whoOf(e.pkg), showApp = pkg == null) }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 8.dp))
     }
 
     openCrash?.let { f ->

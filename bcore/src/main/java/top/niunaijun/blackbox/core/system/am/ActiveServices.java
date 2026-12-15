@@ -65,10 +65,12 @@ public class ActiveServices {
         if (processRecord == null) {
             throw new RuntimeException("Unable to create " + serviceInfo.name);
         }
-        RunningServiceRecord runningServiceRecord = getOrCreateRunningServiceRecord(intent);
-        runningServiceRecord.mServiceInfo = serviceInfo;
-
-        runningServiceRecord.getAndIncrementStartId();
+        RunningServiceRecord runningServiceRecord;
+        synchronized (mRunningServiceRecords) {
+            runningServiceRecord = getOrCreateRunningServiceRecord(intent);
+            runningServiceRecord.mServiceInfo = serviceInfo;
+            runningServiceRecord.getAndIncrementStartId();
+        }
         final Intent stubServiceIntent = createStubServiceIntent(intent, serviceInfo, processRecord, runningServiceRecord);
         new Thread(new Runnable() {
             @Override
@@ -83,7 +85,9 @@ public class ActiveServices {
     }
 
     public int stopService(Intent intent, String resolvedType, int userId) {
-
+        // 1.9: bookkeeping under the record lock only; the stop goes to the guest's process if it is running. Upstream
+        // STARTED the process to stop a service, inside the lock — Brave's renderer service calls stopSelf() from onBind
+        // and its main thread waited seconds here behind other process starts.
         synchronized (mRunningServiceRecords) {
             RunningServiceRecord runningServiceRecord = findRunningServiceRecord(intent);
             if (runningServiceRecord == null) {
@@ -94,18 +98,18 @@ public class ActiveServices {
                 return 0;
             }
             runningServiceRecord.mStartId.set(0);
-            ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
-            if (resolveInfo == null)
-                return 0;
-            ServiceInfo serviceInfo = resolveInfo.serviceInfo;
-            ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(serviceInfo.packageName, serviceInfo.processName, userId, -1, Binder.getCallingPid());
-            if (processRecord == null) {
-                return 0;
-            }
-            try {
-                processRecord.bActivityThread.stopService(intent);
-            } catch (RemoteException ignored) {
-            }
+        }
+        ResolveInfo resolveInfo = resolveService(intent, resolvedType, userId);
+        if (resolveInfo == null)
+            return 0;
+        ServiceInfo serviceInfo = resolveInfo.serviceInfo;
+        ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(serviceInfo.packageName, serviceInfo.processName, userId);
+        if (processRecord == null || processRecord.bActivityThread == null) {
+            return 0;
+        }
+        try {
+            processRecord.bActivityThread.stopService(intent);
+        } catch (RemoteException ignored) {
         }
         return 0;
     }
@@ -201,9 +205,11 @@ public class ActiveServices {
         if (proxyServiceRecord.mServiceIntent != null) {
             proxyIntent = proxyServiceRecord.mServiceIntent;
         }
-        RunningServiceRecord remove = mRunningServiceRecords.remove(new Intent.FilterComparison(proxyIntent));
-        if (remove != null) {
-            mRunningTokens.remove(remove);
+        synchronized (mRunningServiceRecords) {
+            RunningServiceRecord remove = mRunningServiceRecords.remove(new Intent.FilterComparison(proxyIntent));
+            if (remove != null) {
+                mRunningTokens.remove(remove);
+            }
         }
     }
 
@@ -252,7 +258,9 @@ public class ActiveServices {
     }
 
     private RunningServiceRecord findRunningServiceByToken(IBinder token) {
-        return mRunningTokens.get(token);
+        synchronized (mRunningServiceRecords) {
+            return mRunningTokens.get(token);
+        }
     }
 
     public RunningServiceInfo getRunningServiceInfo(String callerPackage, int userId) {

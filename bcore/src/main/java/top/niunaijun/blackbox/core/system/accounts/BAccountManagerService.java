@@ -81,6 +81,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     
     private static final int MESSAGE_TIMED_OUT = 3;
+    private static final long AUTH_CONNECT_TIMEOUT_MS = 15000L;
     private static final int MESSAGE_COPY_SHARED_ACCOUNT = 4;
 
     private final BPackageManagerService mPms;
@@ -1455,6 +1456,8 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         private int mNumErrors = 0;
 
         IAccountAuthenticator mAuthenticator = null;
+        /** 1.9: unbind also when the authenticator never connected. */
+        boolean mBound = false;
 
         private final boolean mStripAuthTokenFromResult;
         protected final BUserAccounts mAccounts;
@@ -1571,14 +1574,34 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             }
             if (!bindToAuthenticator(mAccountType)) {
                 Log.d(TAG, "bind attempt failed for " + toDebugString());
+                top.niunaijun.blackbox.utils.SpaceLog.w("account_bind_failed", null, mAccounts.userId,
+                        "no authenticator for account type " + mAccountType + " could be bound in this space", null);
                 onError(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "bind failure");
+                return;
             }
+            // 1.9: upstream never scheduled the timeout it cancels. When the authenticator's app (Google Play services
+            // inside the space) is crash-looping or blocked, the bind never connects and the caller (Chrome/Brave
+            // first-run "Add account to device") waited forever. Answer with an error instead.
+            android.os.Message m = android.os.Message.obtain(mHandler, () -> {
+                if (mAuthenticator != null) return;
+                top.niunaijun.blackbox.utils.SpaceLog.w("account_timeout", null, mAccounts.userId,
+                        "account authenticator for " + mAccountType + " did not connect in " + (AUTH_CONNECT_TIMEOUT_MS / 1000)
+                                + " s; the request was answered with an error", null);
+                onTimedOut();
+            });
+            m.what = MESSAGE_TIMED_OUT;
+            m.obj = this;
+            mHandler.sendMessageDelayed(m, AUTH_CONNECT_TIMEOUT_MS);
         }
 
         private void unbind() {
-            if (mAuthenticator != null) {
-                mAuthenticator = null;
-                mContext.unbindService(this);
+            mAuthenticator = null;
+            if (mBound) {
+                mBound = false;
+                try {
+                    mContext.unbindService(this);
+                } catch (Throwable ignored) {
+                }
             }
         }
 
@@ -1588,6 +1611,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
+            cancelTimeout();
             mAuthenticator = IAccountAuthenticator.Stub.asInterface(service);
             try {
                 run();
@@ -1785,13 +1809,20 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
 
 
-            if (!mContext.bindService(intent, this, flags)) {
+            boolean bound;
+            try {
+                bound = mContext.bindService(intent, this, flags);
+            } catch (Throwable t) {
+                Log.w(TAG, "bindService to " + componentName + " threw", t);
+                bound = false;
+            }
+            if (!bound) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {
                     Log.v(TAG, "bindService to " + componentName + " failed");
                 }
                 return false;
             }
-
+            mBound = true;
             return true;
         }
     }

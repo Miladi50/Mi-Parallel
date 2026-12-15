@@ -25,6 +25,9 @@ public class ProcessRecord extends Binder {
     public int userId;
 
     public ConditionVariable initLock = new ConditionVariable();
+    /** 1.9: opened once the start of this record finished (success or failure); waiters re-check after it. */
+    public final ConditionVariable startDone = new ConditionVariable();
+    public volatile boolean starting = true;
 
     public ProcessRecord(ApplicationInfo info, String processName) {
         this.info = info;

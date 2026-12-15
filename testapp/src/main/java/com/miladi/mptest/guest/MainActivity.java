@@ -128,6 +128,23 @@ public class MainActivity extends Activity {
             sendBroadcast(i);
             return "registered";
         });
+        // 1.9: AppOps calls whose binder method returns SyncNotedAppOp (API 31+) must not throw ClassCastException
+        check("appops", () -> {
+            android.app.AppOpsManager ao = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            int uid = android.os.Process.myUid();
+            String op = android.app.AppOpsManager.OPSTR_COARSE_LOCATION;
+            int note = ao.noteOpNoThrow(op, uid, getPackageName());
+            int start = ao.startOpNoThrow(op, uid, getPackageName());
+            ao.finishOp(op, uid, getPackageName());
+            int proxy = ao.noteProxyOpNoThrow(op, getPackageName());
+            int chk = ao.checkOpNoThrow(op, uid, getPackageName());
+            return "MP_APPOPS=ok note=" + note + " start=" + start + " proxy=" + proxy + " check=" + chk;
+        });
+        // 1.9: the manifest receiver is reached through the engine's shared proxy receiver
+        check("manifest_receiver_send", () -> {
+            sendBroadcast(new Intent("com.miladi.mptest.guest.MPING").setPackage(getPackageName()));
+            return "sent";
+        });
         // 1.3: proof that a class living in a split APK is reachable from the guest's class loader.
         check("split", () -> {
             Class<?> c = Class.forName("com.miladi.mptest.split.SplitHello");
@@ -211,6 +228,7 @@ public class MainActivity extends Activity {
         });
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             line("receiver_delivery=" + (receiverOk ? "ok" : "MISSING"));
+            line("MP_MANIFEST_RCV=" + (PingReceiver.got ? "ok" : "MISSING"));
             line("MP_GUEST_DONE");
             Log.i(TAG, "GUEST_REPORT " + report.toString().replace('\n', ' '));
         }, 1500);

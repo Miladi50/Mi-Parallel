@@ -839,14 +839,22 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
 
     void onPackageUninstalled(String packageName, boolean isRemove, int userId) {
         for (PackageMonitor packageMonitor : mPackageMonitors) {
-            packageMonitor.onPackageUninstalled(packageName, isRemove, userId);
+            try {
+                packageMonitor.onPackageUninstalled(packageName, isRemove, userId);
+            } catch (Throwable t) {
+                SpaceLog.w("monitor_failed", packageName, userId, "uninstall listener failed", t);
+            }
         }
         Slog.d(TAG, "onPackageUninstalled: " + packageName + ", userId: " + userId);
     }
 
     void onPackageInstalled(String packageName, int userId) {
         for (PackageMonitor packageMonitor : mPackageMonitors) {
-            packageMonitor.onPackageInstalled(packageName, userId);
+            try {
+                packageMonitor.onPackageInstalled(packageName, userId);
+            } catch (Throwable t) {
+                SpaceLog.w("monitor_failed", packageName, userId, "install listener failed", t);
+            }
         }
         Slog.d(TAG, "onPackageInstalled: " + packageName + ", userId: " + userId);
     }

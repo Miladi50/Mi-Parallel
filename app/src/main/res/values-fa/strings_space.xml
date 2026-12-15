@@ -123,4 +123,5 @@
     <string name="space_lock_all">قفل کردن همهٔ برنامه‌های این فضا</string>
     <string name="space_lock_all_sub">هر کدام پیش از باز شدن پین می‌پارالل را می‌پرسند</string>
     <string name="space_lock_all_done">%1$d برنامه قفل شد</string>
+    <string name="space_gms_failed_reason">تغییر سرویس‌های گوگل در این فضا ممکن نشد: %1$s</string>
 </resources>

@@ -854,6 +854,7 @@ public class BlackBoxCore extends ClientConfiguration {
 
         }
         if (isServerProcess()) {
+            raiseBinderThreads();
             if (clientConfiguration.isEnableDaemonService()) {
                 try {
                     
@@ -1277,6 +1278,23 @@ public class BlackBoxCore extends ClientConfiguration {
 
     public boolean isMainProcess() {
         return mProcessType == ProcessType.Main;
+    }
+
+    /**
+     * 1.9: the engine process answers every guest's binder calls. The default pool (15 threads) ran dry on the user's
+     * phone while browsers started renderer processes, and guests then waited ~20 s even for a ping. More threads only
+     * lift the ceiling; the real fix is that no engine call now holds a global lock across a process start.
+     */
+    private static void raiseBinderThreads() {
+        try {
+            Class<?> bi = Class.forName("com.android.internal.os.BinderInternal");
+            java.lang.reflect.Method m = bi.getDeclaredMethod("setMaxThreads", int.class);
+            m.setAccessible(true);
+            m.invoke(null, 48);
+            top.niunaijun.blackbox.utils.SpaceLog.i("binder_threads", null, -1, "engine binder pool raised to 48");
+        } catch (Throwable t) {
+            top.niunaijun.blackbox.utils.SpaceLog.w("binder_threads", null, -1, "could not raise the engine binder pool", t);
+        }
     }
 
     public boolean isServerProcess() {

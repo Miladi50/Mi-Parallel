@@ -47,6 +47,18 @@ public class BProcessManagerService implements ISystemService {
         return sBProcessManagerService;
     }
 
+    /** 1.9: how long a second caller waits for a start of the same guest process that is already under way. */
+    private static final long START_WAIT_MS = 20000L;
+
+    /**
+     * Starts (or returns) the stub process for a guest process.
+     *
+     * <p>1.9: the slow part — the init call into the freshly forked stub process, whose own start-up calls back into
+     * this process — no longer runs under {@code mProcessLock}. Upstream held the global lock across it (and blocked on
+     * another record's initLock with no timeout while holding it), so while Chrome/Brave started renderers every other
+     * engine call (process death, stopSelf, provider look-ups) queued on the lock, :black's binder threads ran out and
+     * every guest froze for ~20 s, including the browsers' first-run screen (device report 22:56, v1.8.0).
+     */
     public ProcessRecord startProcessLocked(String packageName, String processName, int userId, int bpid, int callingPid) {
         ApplicationInfo info = BPackageManagerService.get().getApplicationInfo(packageName, 0, userId);
         if (info == null)
@@ -54,55 +66,82 @@ public class BProcessManagerService implements ISystemService {
 
         ProcessRecord app;
         int buid = BUserHandle.getUid(userId, BPackageManagerService.get().getAppId(packageName));
-        synchronized (mProcessLock) {
-            Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
-
-            if (bProcess == null) {
-                bProcess = new HashMap<>();
-            }
-            if (bpid == -1) {
-                app = bProcess.get(processName);
-                if (app != null) {
-                    if (app.initLock != null) {
-                        app.initLock.block();
-                    }
-                    if (app.bActivityThread != null) {
-                        return app;
+        long deadline = android.os.SystemClock.elapsedRealtime() + START_WAIT_MS;
+        while (true) {
+            ProcessRecord pending = null;
+            synchronized (mProcessLock) {
+                Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
+                if (bProcess == null) {
+                    bProcess = new HashMap<>();
+                }
+                if (bpid == -1) {
+                    ProcessRecord existing = bProcess.get(processName);
+                    if (existing != null) {
+                        if (existing.starting) {
+                            pending = existing;
+                        } else if (existing.bActivityThread != null) {
+                            return existing;
+                        }
                     }
                 }
-                bpid = getUsingBPidL();
-                Slog.d(TAG, "init bUid = " + buid + ", bPid = " + bpid);
-            }
-            if (bpid == -1) {
-                SpaceLog.e("process_start_failed", packageName, userId, "no free stub process (all " + ProxyManifest.FREE_COUNT + " in use)", null);
-                throw new RuntimeException("No processes available");
-            }
-            SpaceLog.i("process_start", packageName, userId, processName + " → stub :p" + bpid);
-            if (packageName.equals(processName)) SpaceLog.state("launch", packageName, userId, "process_start", ":p" + bpid);
-            app = new ProcessRecord(info, processName);
-            app.uid = Process.myUid();
-            app.bpid = bpid;
-            app.buid = BPackageManagerService.get().getAppId(packageName);
-            app.callingBUid = getBUidByPidOrPackageName(callingPid, packageName);
-            app.userId = userId;
+                if (pending == null) {
+                    int slot = bpid == -1 ? getUsingBPidL() : bpid;
+                    if (bpid == -1) Slog.d(TAG, "init bUid = " + buid + ", bPid = " + slot);
+                    if (slot == -1) {
+                        SpaceLog.e("process_start_failed", packageName, userId, "no free stub process (all " + ProxyManifest.FREE_COUNT + " in use)", null);
+                        throw new RuntimeException("No processes available");
+                    }
+                    SpaceLog.i("process_start", packageName, userId, processName + " → stub :p" + slot);
+                    if (packageName.equals(processName)) SpaceLog.state("launch", packageName, userId, "process_start", ":p" + slot);
+                    app = new ProcessRecord(info, processName);
+                    app.uid = Process.myUid();
+                    app.bpid = slot;
+                    app.buid = BPackageManagerService.get().getAppId(packageName);
+                    app.callingBUid = getBUidByPidOrPackageName(callingPid, packageName);
+                    app.userId = userId;
 
-            bProcess.put(processName, app);
-            mPidsSelfLocked.add(app);
-
-            synchronized (mProcessMap) {
-                mProcessMap.put(buid, bProcess);
+                    bProcess.put(processName, app);
+                    synchronized (mPidsSelfLocked) {
+                        mPidsSelfLocked.add(app);
+                    }
+                    synchronized (mProcessMap) {
+                        mProcessMap.put(buid, bProcess);
+                    }
+                    break;
+                }
             }
-            if (!initAppProcessL(app)) {
-                SpaceLog.e("process_start_failed", packageName, userId, "stub :p" + bpid + " did not answer the init call (provider " + app.getProviderAuthority() + ")", null);
-                SpaceLog.state("launch", packageName, userId, "failed", "stub process did not start");
-                bProcess.remove(processName);
-                mPidsSelfLocked.remove(app);
-                app = null;
-            } else {
-                app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+            long left = deadline - android.os.SystemClock.elapsedRealtime();
+            if (left <= 0 || !pending.startDone.block(left)) {
+                SpaceLog.w("process_start_wait", packageName, userId, processName + " is still starting in stub :p"
+                        + pending.bpid + " after " + START_WAIT_MS + " ms; not waiting longer", null);
+                return pending.bActivityThread != null ? pending : null;
             }
+            // the other start finished (or failed and was removed): look again
         }
-        return app;
+
+        boolean ok = false;
+        try {
+            ok = initAppProcessL(app);
+            if (ok) app.pid = getPid(BlackBoxCore.getContext(), ProxyManifest.getProcessName(app.bpid));
+        } catch (Throwable t) {
+            SpaceLog.e("process_start_failed", packageName, userId, "init of stub :p" + app.bpid + " threw", t);
+        } finally {
+            if (!ok) {
+                SpaceLog.e("process_start_failed", packageName, userId, "stub :p" + app.bpid + " did not answer the init call (provider " + app.getProviderAuthority() + ")", null);
+                SpaceLog.state("launch", packageName, userId, "failed", "stub process did not start");
+                synchronized (mProcessLock) {
+                    Map<String, ProcessRecord> bProcess = mProcessMap.get(buid);
+                    if (bProcess != null && bProcess.get(processName) == app) bProcess.remove(processName);
+                    synchronized (mPidsSelfLocked) {
+                        mPidsSelfLocked.remove(app);
+                    }
+                }
+            }
+            app.starting = false;
+            app.initLock.open();
+            app.startDone.open();
+        }
+        return ok ? app : null;
     }
 
     /** 1.8: when each stub slot was last released (its process died), for {@link #getUsingBPidL}. */
@@ -165,6 +204,7 @@ public class BProcessManagerService implements ISystemService {
     }
 
     public void restartAppProcess(String packageName, String processName, int userId) {
+        int startSlot = -1;
         synchronized (mProcessLock) {
             int callingUid = Binder.getCallingUid();
             int callingPid = Binder.getCallingPid();
@@ -188,9 +228,11 @@ public class BProcessManagerService implements ISystemService {
                             + existing.bpid + "; the system's restart in :p" + bpid + " is not used", null);
                     return;
                 }
-                startProcessLocked(packageName, processName, userId, bpid, callingPid);
+                startSlot = bpid;
             }
         }
+        // 1.9: started outside mProcessLock (see startProcessLocked)
+        if (startSlot >= 0) startProcessLocked(packageName, processName, userId, startSlot, Binder.getCallingPid());
     }
 
     private int parseBPid(String stubProcessName) {

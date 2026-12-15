@@ -21,6 +21,15 @@
         <service android:name=".IsoService" android:isolatedProcess="true" android:process=":iso" android:exported="false" />
         <activity android:name=".SecondActivity" android:exported="false" />
         <service android:name=".EchoService" android:exported="false" />
+        <receiver android:name=".PingReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.miladi.mptest.guest.MPING" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.miladi.mptest.guest.MPING_DATA" />
+                <data android:scheme="mptest" />
+            </intent-filter>
+        </receiver>
         <provider android:name=".EchoProvider" android:authorities="com.miladi.mptest.guest.echo" android:exported="false" />
     </application>
 </manifest>

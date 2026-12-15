@@ -512,6 +512,47 @@ if [ "${SDK:-0}" -ge 33 ] 2>/dev/null && [ "$LOCSTAB_OK" = 1 ]; then
 fi
 log "RESULT guest default locale stable from Application start to activity: $([ "$LOCSTAB_OK" = 1 ] && echo PASS || echo FAIL)"
 
+# ---- 1.9: AppOps typed results, manifest receivers, engine receiver count, Google services in a 2nd space ----------
+# (a) the guest's own report: AppOps calls (SyncNotedAppOp on API 31+) and a manifest-declared receiver
+APPOPS_OK=0; MANIFEST_RCV_OK=0
+case "$REP" in *"MP_APPOPS=ok"*) APPOPS_OK=1;; esac
+case "$REP" in *"MP_MANIFEST_RCV=ok"*) MANIFEST_RCV_OK=1;; esac
+grep -q "MP_MANIFEST_RCV_OK" "$OUT/logcat.txt" 2>/dev/null && MANIFEST_RCV_OK=1
+log "RESULT AppOps note/start/proxy/check return typed results (no ClassCastException): $([ "$APPOPS_OK" = 1 ] && echo PASS || echo FAIL) [$(echo "$REP" | grep -o 'appops=[^)]*)' | head -1)]"
+log "RESULT guest broadcast reaches its manifest receiver through the shared proxy receiver: $([ "$MANIFEST_RCV_OK" = 1 ] && echo PASS || echo FAIL)"
+# (b) the engine process (:black) must keep a bounded number of registered receivers however many installs happen.
+#     v1.8 registered one receiver per guest manifest filter and leaked them on every install -> "Too many receivers,
+#     total of 1000" on the user's phone, after which adding Google services to space 2 failed.
+black_pid() { adb shell pidof "$HOST:black" 2>/dev/null | tr -d '\r' | awk '{print $1}'; }
+rcv_count() {
+  local p; p="$(black_pid)"
+  if [ -z "$p" ]; then echo -1; return; fi
+  adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep -c "ReceiverList{[^ ]* $p $HOST:black/"
+}
+RCV_OK=0; GMS2_OK=0
+log "== engine receivers before: $(rcv_count)"
+R0="$(rcv_count)"
+for n in 1 2 3 4 5; do
+  log "add guest to space 2 (#$n): $(call add --arg "$GUEST" --extra user:i:1)"
+  call uninstall --arg "$GUEST" --extra user:i:1 >/dev/null
+  if adb shell pm path org.mozilla.firefox >/dev/null 2>&1; then
+    call add --arg org.mozilla.firefox --extra user:i:1 >/dev/null; call uninstall --arg org.mozilla.firefox --extra user:i:1 >/dev/null
+  fi
+done
+G1="$(call gms --arg on --extra user:i:1)"; log "Google services on in space 2: $G1"
+G2="$(call gms --arg off --extra user:i:1)"; log "Google services off in space 2: $G2"
+G3="$(call gms --arg on --extra user:i:1)"; log "Google services on again in space 2: $G3"
+R1="$(rcv_count)"
+log "engine receivers after 10 add/remove + Google services on/off/on in space 2: $R1 (before $R0)"
+adb shell dumpsys activity broadcasts 2>/dev/null | tr -d '\r' | grep "$HOST:black/" | head -20 > "$OUT/black-receivers.txt"
+if [ "$R1" -ge 0 ] && [ "$R1" -le 40 ] && [ "$R0" -ge 0 ] && [ "$R1" -le $((R0 + 3)) ]; then RCV_OK=1; fi
+log "RESULT engine receiver count stays bounded (before=$R0 after=$R1, limit 40): $([ "$RCV_OK" = 1 ] && echo PASS || echo FAIL)"
+case "$G1|$G3" in *SKIP*) GMS2_OK=1; log "RESULT Google services in space 2: SKIP (no Google services on this image)";;
+  *"result=OK"*"|"*"result=OK"*) GMS2_OK=1; log "RESULT Google services switch in space 2 (on/off/on): PASS";;
+  *) log "RESULT Google services switch in space 2 (on/off/on): FAIL";; esac
+call gms --arg off --extra user:i:1 >/dev/null
+call events --extra lines:i:300 | grep -E $'\t(receivers|install_failed|monitor_failed|binder_threads)\t' | tail -8 | cut -c1-300 | tee -a "$SUMMARY"
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -538,12 +579,29 @@ fi
 if grep -q 'text="MP Guest Test"' "$OUT/ui/reports-overview.xml" 2>/dev/null && grep -q 'MP Guest Test' "$OUT/ui/reports-app.xml" 2>/dev/null; then UI_LABEL_OK=1; fi
 log "INFO reports overview texts: $(grep -o 'text="[^"]\{1,40\}"' "$OUT/ui/reports-overview.xml" 2>/dev/null | head -24 | tr '\n' ' ')"
 log "RESULT Reports screen shows the app's name (MP Guest Test) in the overview and the app view: $([ "$UI_LABEL_OK" = 1 ] && echo PASS || echo FAIL)"
+# 1.9: "Save to device" next to "Share report" (gating: the button is there); the SAF save itself is tried (info only)
+SAVE_BTN_OK=0
+grep -q 'text="Save to device"' "$OUT/ui/reports-overview.xml" 2>/dev/null && SAVE_BTN_OK=1
+log "RESULT Reports screen has the Save to device button: $([ "$SAVE_BTN_OK" = 1 ] && echo PASS || echo FAIL)"
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs >/dev/null 2>&1; sleep 4
+uidump "$OUT/ui/save-0.xml"
+SAVE_FLOW="not tried"
+if uitap "$OUT/ui/save-0.xml" "Save to device"; then
+  sleep 5; uidump "$OUT/ui/save-1.xml"; adb exec-out screencap -p > "$OUT/ui/save-picker.png" || true
+  if uitap "$OUT/ui/save-1.xml" "SAVE" || uitap "$OUT/ui/save-1.xml" "Save"; then
+    sleep 4; uidump "$OUT/ui/save-2.xml"; adb exec-out screencap -p > "$OUT/ui/save-done.png" || true
+    if grep -q 'Report saved' "$OUT/ui/save-2.xml" 2>/dev/null; then SAVE_FLOW="snackbar 'Report saved' shown"
+    else SAVE_FLOW="picker confirmed, snackbar not seen in the dump"; fi
+  else SAVE_FLOW="picker opened, its Save button not found"; fi
+fi
+log "INFO save to device flow: $SAVE_FLOW"
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -553,4 +611,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$ALIAS_OK" = 1 ] && [ "$ROLE_OK" = 1 ] && [ "$ISO_OK" = 1 ] && [ "$UPD_RUN_OK" = 1 ] && [ "$UPD_COLD_OK" = 1 ] \
   && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ] \
   && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ] \
-  && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ]
+  && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ] \
+  && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ]

@@ -339,11 +339,36 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     val gmsSupported: Boolean get() = available && runCatching { BlackBoxCore.get().isSupportGms }.getOrDefault(false)
     fun gmsInstalled(userId: Int): Boolean = available && runCatching { BlackBoxCore.get().isInstallGms(userId) }.getOrDefault(false)
-    suspend fun installGms(userId: Int): Boolean = withContext(Dispatchers.IO) {
+    /** 1.9: null when Google services were added, otherwise the reason (shown in the toast). */
+    suspend fun installGms(userId: Int): String? = withContext(Dispatchers.IO) {
         _busy.value = "Google Play services"
-        try { runCatching { BlackBoxCore.get().installGms(userId)?.success == true }.getOrDefault(false) } finally { _busy.value = null; refresh() }
+        try {
+            val r = runCatching { BlackBoxCore.get().installGms(userId) }
+            when {
+                r.isFailure -> gmsReason(null, r.exceptionOrNull()?.toString())
+                r.getOrNull() == null -> gmsReason(null, "no answer from the engine")
+                r.getOrNull()!!.success -> null
+                else -> gmsReason(r.getOrNull()!!.packageName, r.getOrNull()!!.msg)
+            }
+        } finally { _busy.value = null; refresh() }
     }
-    suspend fun removeGms(userId: Int): Boolean = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().uninstallGms(userId) }.getOrDefault(false).also { refresh() } }
+    /** 1.9: null when removed, otherwise the reason. */
+    suspend fun removeGms(userId: Int): String? = withContext(Dispatchers.IO) {
+        val r = runCatching { BlackBoxCore.get().uninstallGms(userId) }
+        refresh()
+        when {
+            r.isFailure -> gmsReason(null, r.exceptionOrNull()?.toString())
+            r.getOrNull() == true -> null
+            else -> gmsReason(null, "still installed after removal")
+        }
+    }
+
+    private fun gmsReason(pkg: String?, msg: String?): String {
+        var m = (msg ?: "unknown error").lineSequence().firstOrNull().orEmpty()
+        m = m.removePrefix("install failed: ").replace(Regex("^[a-zA-Z0-9_.]+(Exception|Error): "), "")
+        if (m.length > 160) m = m.take(157) + "…"
+        return if (pkg.isNullOrBlank()) m else "$pkg — $m"
+    }
 
     /** The app as the space shows it (null when it is not in that space). */
     fun find(pkg: String, userId: Int): SpaceApp? = _apps.value?.get(userId)?.firstOrNull { it.packageName == pkg }

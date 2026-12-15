@@ -44,6 +44,7 @@ class SpaceTestProvider : ContentProvider() {
                     "hiddenApi=${BlackBoxCore.isHiddenApiExempt()} failure=${SpaceEngine.failure}")
                 "add" -> {
                     val pkg = arg ?: error("package missing")
+                    ensureSpace(user)
                     val r = BlackBoxCore.get().installPackageAsUser(pkg, user)
                     out.putString("result", if (r != null && r.success) "OK $pkg" else "FAIL ${r?.msg}")
                     (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space?.refreshAsync()
@@ -183,6 +184,17 @@ class SpaceTestProvider : ContentProvider() {
                     android.os.Handler(android.os.Looper.getMainLooper()).post { Thread.sleep(ms) }
                     out.putString("result", "blocking main thread for $ms ms")
                 }
+                "gms" -> {
+                    // 1.9: the space settings' "Google services in this space" switch, for CI
+                    val core = BlackBoxCore.get()
+                    ensureSpace(user)
+                    if (!core.isSupportGms) out.putString("result", "SKIP gms not on this device")
+                    else if (arg == "off") out.putString("result", if (core.uninstallGms(user)) "OK removed" else "FAIL still installed")
+                    else {
+                        val r = core.installGms(user)
+                        out.putString("result", if (r != null && r.success) "OK installed=${core.isInstallGms(user)}" else "FAIL ${r?.packageName} ${r?.msg}")
+                    }
+                }
                 "uninstall" -> {
                     BlackBoxCore.get().uninstallPackageAsUser(arg, user)
                     out.putString("result", "OK")
@@ -195,6 +207,14 @@ class SpaceTestProvider : ContentProvider() {
             Binder.restoreCallingIdentity(id)
         }
         return out
+    }
+
+    /** 1.9: CI uses a second space (user 1); create it like the app's "new space" does. */
+    private fun ensureSpace(user: Int) {
+        if (user == 0) return
+        val core = BlackBoxCore.get()
+        val have = runCatching { core.users.any { it.id == user } }.getOrDefault(false)
+        if (!have) runCatching { core.createUser(user) }
     }
 
     /** How many files the guest's own data directory holds inside the space (0 = factory fresh). */
