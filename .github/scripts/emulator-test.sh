@@ -563,6 +563,7 @@ call events --extra lines:i:300 | grep -E $'\t(receivers|install_failed|monitor_
 FRE_OK=0
 log "== first-run screen completes through its PendingIntent"
 adb logcat -c || true
+call stop --arg "$GUEST" >/dev/null; sleep 1
 # start from Mi Parallel in the foreground (right after HOME Android defers background activity starts ~5 s)
 adb shell input keyevent KEYCODE_HOME; sleep 1
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 3
@@ -579,7 +580,14 @@ call events --extra lines:i:120 | grep -P "\tpending_(send|open)\t" | tail -4 | 
 if [ "$FRE_TAP" = 1 ] && echo "$FRE_LOG" | grep -q "MP_FRE_DONE orig=orig-ok" \
    && grep -q 'MP_FRE_DONE' "$OUT/ui-fre-guest-2.xml" 2>/dev/null && ! grep -q 'MP_FRE_SCREEN' "$OUT/ui-fre-guest-2.xml" 2>/dev/null; then FRE_OK=1; fi
 log "INFO fill-in extras reach the target: $(echo "$FRE_LOG" | grep -q 'fill=fill-ok' && echo yes || echo no); two PendingIntents with one request code stay distinct: $(echo "$FRE_LOG" | grep -q 'distinct=true' && echo yes || echo no)"
-log "RESULT first-run button opens the main activity via PendingIntent and the first-run screen closes: $([ "$FRE_OK" = 1 ] && echo PASS || echo FAIL) [tap=$FRE_TAP]"
+log "INFO synthetic first-run flow (guest FreHostActivity, non-gating): $([ "$FRE_OK" = 1 ] && echo PASS || echo FAIL) [tap=$FRE_TAP]"
+# Gate on the REAL Chromium first run: Cromite's FirstRunActivity must send its completion PendingIntent through the
+# engine and that PendingIntent must open Cromite's main activity (before 1.10 the send never left the guest).
+CROMITE_FRE_OK=0
+if ! adb shell pm path org.cromite.cromite >/dev/null 2>&1; then CROMITE_FRE_OK=skip
+elif grep -P '\tpending_send\t' "$OUT/events-b-cromite.txt" 2>/dev/null | grep -q 'result=0' \
+   && grep -P '\tpending_open\t' "$OUT/events-b-cromite.txt" 2>/dev/null | grep -q 'org.cromite.cromite/com.google.android.apps.chrome.Main'; then CROMITE_FRE_OK=1; fi
+log "RESULT Chromium (Cromite) first-run completion PendingIntent sent and opens the browser's main activity: $([ "$CROMITE_FRE_OK" = 0 ] && echo FAIL || echo "PASS ($CROMITE_FRE_OK)")"
 call stop --arg "$GUEST" >/dev/null
 
 # ---- 1.10: "Reset space to factory": every app in space N keeps its install but loses its data and accounts;
@@ -668,7 +676,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre=$FRE_OK reset_space=$SRESET_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -680,4 +688,4 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ] \
   && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ] \
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
-  && [ "$FRE_OK" = 1 ] && [ "$SRESET_OK" = 1 ]
+  && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ]
