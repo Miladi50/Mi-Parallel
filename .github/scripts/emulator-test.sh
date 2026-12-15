@@ -454,6 +454,7 @@ browser_test() {  # browser_test <package> <tag>
   log "state after opening a page $B: $st2"
   call events --extra lines:i:300 | grep -P "\t$B\t" > "$OUT/events-b-$T.txt" || true
   log "child processes of $B: $(grep -c process_start "$OUT/events-b-$T.txt") started: $(grep process_start "$OUT/events-b-$T.txt" | grep -oE "$B(:[A-Za-z0-9_]+)?" | sort -u | tr '\n' ' ')"
+  log "INFO $T PendingIntents sent/opened by the engine (first-run completion): $(grep -cP '\tpending_(send|open)\t' "$OUT/events-b-$T.txt")"
   local crashes; crashes=$(grep -cP "\tcrash\t" "$OUT/events-b-$T.txt")
   grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
   if grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
@@ -555,6 +556,64 @@ case "$G1|$G3" in *SKIP*) GMS2_OK=1; log "RESULT Google services in space 2: SKI
 call gms --arg off --extra user:i:1 >/dev/null
 call events --extra lines:i:300 | grep -E $'\t(receivers|install_failed|monitor_failed|binder_threads)\t' | tail -8 | cut -c1-300 | tee -a "$SUMMARY"
 
+# ---- 1.10: Chromium-style first run. The first-run screen sends a PendingIntent for the main activity and finishes
+#      only when that activity resumes (FirstRunActivity.completeFirstRunExperience). Before 1.10 the engine answered the
+#      guest's PendingIntent.send() with START_SUCCESS without sending it, so Brave's "Start browsing" and Chrome's
+#      "Stay signed out" did nothing. The guest's FreHostActivity/FreActivity/FreDoneActivity reproduce that flow.
+FRE_OK=0
+log "== first-run screen completes through its PendingIntent"
+adb logcat -c || true
+adb shell input keyevent KEYCODE_HOME; sleep 1
+log "fre: $(call fre --arg "$GUEST")"
+sleep 7
+uidump "$OUT/ui-fre-guest-1.xml"; adb exec-out screencap -p > "$OUT/fre-guest-1.png" || true
+FRE_TAP=0
+uitap "$OUT/ui-fre-guest-1.xml" "MP Start browsing" && FRE_TAP=1
+sleep 7
+uidump "$OUT/ui-fre-guest-2.xml"; adb exec-out screencap -p > "$OUT/fre-guest-2.png" || true
+FRE_LOG="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_FRE' | sed 's/.*GUEST_FRE/GUEST_FRE/' | tr '\n' '|')"
+log "guest first-run log: $FRE_LOG"
+call events --extra lines:i:120 | grep -P "\tpending_(send|open)\t" | tail -4 | cut -c1-300 | tee -a "$SUMMARY"
+if [ "$FRE_TAP" = 1 ] && echo "$FRE_LOG" | grep -q "MP_FRE_DONE orig=orig-ok" \
+   && grep -q 'MP_FRE_DONE' "$OUT/ui-fre-guest-2.xml" 2>/dev/null && ! grep -q 'MP_FRE_SCREEN' "$OUT/ui-fre-guest-2.xml" 2>/dev/null; then FRE_OK=1; fi
+log "INFO fill-in extras reach the target: $(echo "$FRE_LOG" | grep -q 'fill=fill-ok' && echo yes || echo no); two PendingIntents with one request code stay distinct: $(echo "$FRE_LOG" | grep -q 'distinct=true' && echo yes || echo no)"
+log "RESULT first-run button opens the main activity via PendingIntent and the first-run screen closes: $([ "$FRE_OK" = 1 ] && echo PASS || echo FAIL) [tap=$FRE_TAP]"
+call stop --arg "$GUEST" >/dev/null
+
+# ---- 1.10: "Reset space to factory": every app in space N keeps its install but loses its data and accounts;
+#      the same app in another space is untouched.
+SRESET_OK=0
+SP=2
+log "== reset space to factory (space $((SP+1)))"
+SR_PKGS="$GUEST"
+for p in org.billthefarmer.editor org.fossify.notes; do adb shell pm path "$p" >/dev/null 2>&1 && SR_PKGS="$SR_PKGS $p"; done
+for p in $SR_PKGS; do log "add $p to space $((SP+1)): $(call add --arg "$p" --extra user:i:$SP)"; done
+for p in $SR_PKGS; do log "plant $p: $(call plant --arg "$p" --extra user:i:$SP)"; done
+U0_F0="$(call datafiles --arg "$GUEST")"; U0_A0="$(call accounts --arg "$GUEST")"
+log "space 1 guest before: $U0_F0 $U0_A0 | space $((SP+1)) guest before: $(call datafiles --arg "$GUEST" --extra user:i:$SP) $(call accounts --arg "$GUEST" --extra user:i:$SP)"
+SR="$(call resetspace --extra user:i:$SP)"
+log "resetspace: $SR"
+SRESET_OK=1
+case "$SR" in *"failed=0"*) ;; *) SRESET_OK=0;; esac
+SR_LIST="$(call list --extra user:i:$SP)"
+for p in $SR_PKGS; do
+  f="$(call datafiles --arg "$p" --extra user:i:$SP)"
+  log "after: $p in space $((SP+1)): $f"
+  case "$f" in *"files=0"*) ;; *) SRESET_OK=0;; esac
+  case "$SR_LIST" in *"$p"*) ;; *) SRESET_OK=0; log "  $p is no longer installed in the space";; esac
+done
+A2="$(call accounts --arg "$GUEST" --extra user:i:$SP)"
+log "after: guest accounts in space $((SP+1)): $A2"
+case "$A2" in *"accounts=0"*) ;; *) SRESET_OK=0;; esac
+case "$U0_A0" in *"accounts=0"*|*"accounts=-1"*) SRESET_OK=0; log "  precondition: guest has no account in space 1 ($U0_A0)";; esac
+case "$U0_F0" in *"files=0"*) SRESET_OK=0; log "  precondition: guest has no data in space 1";; esac
+U0_F1="$(call datafiles --arg "$GUEST")"; U0_A1="$(call accounts --arg "$GUEST")"
+log "space 1 guest after: $U0_F1 $U0_A1"
+[ "$U0_F1" = "$U0_F0" ] && [ "$U0_A1" = "$U0_A0" ] || SRESET_OK=0
+log "RESULT reset space to factory: all apps in space $((SP+1)) emptied (data + accounts), still installed, space 1 untouched: $([ "$SRESET_OK" = 1 ] && echo PASS || echo FAIL)"
+call events --extra lines:i:80 | grep -P "\t(space_reset|app_reset)\t" | tail -6 | cut -c1-300 | tee -a "$SUMMARY"
+for p in $SR_PKGS; do call uninstall --arg "$p" --extra user:i:$SP >/dev/null; done
+
 log "== crash notification"
 log "fakecrash: $(call fakecrash --arg "$GUEST")"
 adb shell dumpsys notification --noredact 2>/dev/null | grep -E "pkg=com.milad.miparallel|android.title=" | head -10 | tee -a "$SUMMARY"
@@ -607,7 +666,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre=$FRE_OK reset_space=$SRESET_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -618,4 +677,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$HANG_OK" = 1 ] && [ "$BROWSERS_OK" = 1 ] \
   && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ] \
   && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ] \
-  && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ]
+  && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
+  && [ "$FRE_OK" = 1 ] && [ "$SRESET_OK" = 1 ]

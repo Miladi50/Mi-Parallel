@@ -154,6 +154,8 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     val busy by store.busy.collectAsState()
     val jobs by store.queue.jobs.collectAsState()
     val launching by store.launches.states.collectAsState()
+    val spaceReset by store.spaceReset.collectAsState()
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     var launchError by remember { mutableStateOf<SpaceApp?>(null) }
     var addError by remember { mutableStateOf<com.milad.micloner.space.AddJob?>(null) }
     var selected by remember { mutableStateOf(store.selectedSpace) }
@@ -296,6 +298,7 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                 }
             }
         }
+        androidx.compose.material3.SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navClearance() + 8.dp))
         // 1.5: the selection bar floats over the grid while selection mode is on.
         androidx.compose.animation.AnimatedVisibility(
             visible = selecting,
@@ -392,6 +395,37 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
         )
     }
     if (spaceSettings) SpaceSettingsSheet(store, space, onDismiss = { spaceSettings = false })
+    // 1.10: "Reset space to factory" progress, then a snackbar with the result
+    spaceReset?.let { r ->
+        val name = spaces.firstOrNull { it.id == r.userId }?.let { spaceTitle(it) } ?: stringResource(R.string.space_default_name, r.userId + 1)
+        if (!r.finished) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+                icon = { Icon(painterResource(R.drawable.ms_restart_alt), null, tint = c.error) },
+                title = { Text(stringResource(R.string.space_reset_space_progress_title, name)) },
+                text = {
+                    Column {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { if (r.total > 0) r.done.toFloat() / r.total else 0f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.space_reset_space_progress, (r.done + 1).coerceAtMost(r.total), r.total, r.current ?: ""),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                confirmButton = {},
+            )
+        } else {
+            val msg = if (r.failed == 0) stringResource(R.string.space_reset_space_done, name, r.reset, r.accounts)
+                else stringResource(R.string.space_reset_space_partial, r.reset, r.total, r.failed)
+            LaunchedEffect(r) {
+                snackbar.showSnackbar(msg, withDismissAction = true)
+                store.dismissSpaceReset()
+            }
+        }
+    }
     if (newSpace) NameDialog(
         title = stringResource(R.string.space_new_title),
         initial = stringResource(R.string.space_default_name, (spaces.maxOfOrNull { it.id } ?: 0) + 2),

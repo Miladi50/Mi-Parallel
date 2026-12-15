@@ -31,5 +31,15 @@
             </intent-filter>
         </receiver>
         <provider android:name=".EchoProvider" android:authorities="com.miladi.mptest.guest.echo" android:exported="false" />
+        <!-- 1.10: Chromium-style first run (PendingIntent sent by the first-run screen) and an account authenticator -->
+        <activity android:name=".FreHostActivity" android:exported="true" />
+        <activity android:name=".FreActivity" android:exported="false" />
+        <activity android:name=".FreDoneActivity" android:exported="false" />
+        <service android:name=".MpAuthService" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/mp_authenticator" />
+        </service>
     </application>
 </manifest>

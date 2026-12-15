@@ -124,4 +124,15 @@
     <string name="space_lock_all_sub">Each one asks for your Mi Parallel PIN before it opens</string>
     <string name="space_lock_all_done">%1$d apps locked</string>
     <string name="space_gms_failed_reason">Google services could not be changed in this space: %1$s</string>
+    <string name="space_reset_space">Reset space to factory</string>
+    <string name="space_reset_space_sub">Every app stays installed; all their data and accounts are erased</string>
+    <string name="space_reset_space_title">Reset %1$s to factory?</string>
+    <string name="space_reset_space_body">All %1$d apps in this space stay installed, but everything they hold is erased: files, caches, databases, settings and every account signed in inside them. Each one opens next time as if it had just been added. This cannot be undone. The apps on your phone are not touched.</string>
+    <string name="space_reset_space_go">Reset all</string>
+    <string name="space_reset_space_empty">This space has no apps to reset</string>
+    <string name="space_reset_space_progress_title">Resetting %1$s…</string>
+    <string name="space_reset_space_progress">%1$d of %2$d · %3$s</string>
+    <string name="space_reset_space_done">%1$s is factory fresh: %2$d apps reset, %3$d accounts removed</string>
+    <string name="space_reset_space_partial">%1$d of %2$d apps reset, %3$d failed. Details are in Reports.</string>
+    <string name="space_clear_all_sub">Erases app data only; accounts signed in inside the space stay</string>
 </resources>

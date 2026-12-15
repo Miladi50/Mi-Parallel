@@ -415,6 +415,7 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmResetSpace by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences(SpaceEngine.PREFS, android.content.Context.MODE_PRIVATE) }
     var rename by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -477,7 +478,12 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
                 }
             }
             // 1.5: empty every app in this space in one go, without removing any of them.
-            OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear_all), stringResource(R.string.space_group_clear_body), danger = true) { confirmClearAll = true }
+            OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear_all), stringResource(R.string.space_clear_all_sub), danger = true) { confirmClearAll = true }
+            // 1.10: the per-app "Reset to factory" (data + accounts) for every app in this space at once.
+            OptionRow(R.drawable.ms_restart_alt, stringResource(R.string.space_reset_space), stringResource(R.string.space_reset_space_sub), danger = true) {
+                if (store.apps.value?.get(space.id).isNullOrEmpty()) Toast.makeText(context, R.string.space_reset_space_empty, Toast.LENGTH_SHORT).show()
+                else confirmResetSpace = true
+            }
             OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
         }
     }
@@ -499,6 +505,24 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
                 }) { Text(stringResource(R.string.space_group_clear), color = c.error) }
             },
             dismissButton = { TextButton(onClick = { confirmClearAll = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (confirmResetSpace) {
+        val count = store.apps.collectAsState().value?.get(space.id).orEmpty().size
+        AlertDialog(
+            onDismissRequest = { confirmResetSpace = false },
+            icon = { Icon(painterResource(R.drawable.ms_restart_alt), null, tint = c.error) },
+            title = { Text(stringResource(R.string.space_reset_space_title, spaceTitle(space))) },
+            text = { Text(stringResource(R.string.space_reset_space_body, count)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetSpace = false
+                    // app scope: the sheet closes now; progress and the result show on the space screen
+                    store.launchDetached { store.resetSpace(space.id) }
+                    onDismiss()
+                }) { Text(stringResource(R.string.space_reset_space_go), color = c.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmResetSpace = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (rename) NameDialog(stringResource(R.string.space_rename_space), spaceTitle(space), onDismiss = { rename = false }) { n ->

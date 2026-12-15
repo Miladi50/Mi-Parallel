@@ -641,11 +641,17 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         Intent shadow = new Intent();
                         shadow.setComponent(new ComponentName(BlackBoxCore.getHostPkg(), ProxyManifest.getProxyPendingActivity(BActivityThread.getAppPid())));
                         ProxyPendingRecord.saveStub(shadow, intent, BActivityThread.getUserId());
+                        // 1.10: keep the guest's PendingIntent identity (filterEquals ignores the extras that carry
+                        // the target, so without this every activity PendingIntent of a process looked the same)
+                        if (intent != null) shadow.setData(GuestPendingIntents.identity(intent, BActivityThread.getUserId()));
                         intents[i] = shadow;
                         break;
                 }
             }
             IInterface invoke = (IInterface) method.invoke(who, args);
+            if (invoke != null && type == ActivityManagerCompat.INTENT_SENDER_ACTIVITY) {
+                GuestPendingIntents.rememberActivitySender(invoke.asBinder());
+            }
             if (invoke != null) {
                 String[] packagesForUid = BPackageManager.get().getPackagesForUid(BActivityThread.getCallingBUid());
                 if (packagesForUid.length < 1) {
@@ -780,6 +786,23 @@ public class IActivityManagerProxy extends ClassInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            // 1.10: upstream answered every guest PendingIntent.send() with START_SUCCESS without sending it.
+            // Activity senders created through the engine open ProxyPendingActivity -> the guest's activity, so
+            // they are sent for real (Chromium's first-run "Start browsing"/"Stay signed out" relies on it).
+            IInterface sender = GuestPendingIntents.findSender(args);
+            if (sender != null && GuestPendingIntents.isActivitySender(who, sender)) {
+                try {
+                    Object r = method.invoke(who, args);
+                    top.niunaijun.blackbox.utils.SpaceLog.i("pending_send", BActivityThread.getAppPackageName(),
+                            BActivityThread.getUserId(), "activity PendingIntent sent, result=" + r);
+                    return r;
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    top.niunaijun.blackbox.utils.SpaceLog.w("pending_send", BActivityThread.getAppPackageName(),
+                            BActivityThread.getUserId(), "activity PendingIntent send failed", c);
+                    throw c;
+                }
+            }
             return 0;
         }
     }

@@ -29,6 +29,18 @@ import java.io.File
 /** One parallel space (a virtual user of the runtime). */
 data class SpaceInfo(val id: Int, val name: String, val color: Int)
 
+/** 1.10: progress of "Reset space to factory" (one space, every app in it). */
+data class SpaceResetState(
+    val userId: Int,
+    val total: Int,
+    val done: Int = 0,
+    val current: String? = null,
+    val finished: Boolean = false,
+    val reset: Int = 0,
+    val accounts: Int = 0,
+    val failed: Int = 0,
+)
+
 /** An app added to a space. */
 data class SpaceApp(
     val packageName: String,
@@ -69,6 +81,11 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     private val _busy = MutableStateFlow<String?>(null)
     /** Label of a long space-wide task (Google services) for its progress card. */
     val busy: StateFlow<String?> = _busy.asStateFlow()
+
+    private val _spaceReset = MutableStateFlow<SpaceResetState?>(null)
+    /** 1.10: non-null while (and right after) a whole space is being reset to factory. */
+    val spaceReset: StateFlow<SpaceResetState?> = _spaceReset.asStateFlow()
+    fun dismissSpaceReset() { if (_spaceReset.value?.finished == true) _spaceReset.value = null }
 
     /** Apps being added (one card per app with its stage; multi-select adds several). */
     val queue = AddQueue(context, scope, this)
@@ -241,6 +258,39 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         val ok = runCatching { BlackBoxCore.get().resetPackage(app.packageName, app.userId) }.isSuccess
         refresh()
         ok
+    }
+
+    /**
+     * 1.10: "Reset space to factory" — the per-app "Reset to factory" (BlackBoxCore.resetPackage: stop, remove the
+     * app's accounts, delete data, device-protected data, external data and OBB) for EVERY app in one space. The apps
+     * stay installed in the space; the user's own Mi Parallel settings for them (name, lock, hidden, device profile)
+     * are kept. Runs on the app scope, so closing the sheet does not cancel it; progress is in [spaceReset].
+     */
+    suspend fun resetSpace(userId: Int): SpaceResetState = withContext(Dispatchers.IO) {
+        val core = BlackBoxCore.get()
+        val pkgs = runCatching { core.getInstalledApplications(0, userId) }.getOrNull().orEmpty()
+            .mapNotNull { it?.packageName }.filter { it.isNotBlank() }.distinct()
+        val labels = _apps.value?.get(userId).orEmpty().associate { it.packageName to it.title }
+        var st = SpaceResetState(userId, pkgs.size)
+        _spaceReset.value = st
+        top.niunaijun.blackbox.utils.SpaceLog.i("space_reset", null, userId, "reset space to factory: ${pkgs.size} app(s)")
+        for (pkg in pkgs) {
+            st = st.copy(current = labels[pkg] ?: pkg)
+            _spaceReset.value = st
+            val r = runCatching { core.resetPackage(pkg, userId) }
+            st = if (r.isSuccess) st.copy(done = st.done + 1, reset = st.reset + 1, accounts = st.accounts + (r.getOrNull() ?: 0))
+            else {
+                top.niunaijun.blackbox.utils.SpaceLog.w("space_reset", pkg, userId, "reset failed", r.exceptionOrNull())
+                st.copy(done = st.done + 1, failed = st.failed + 1)
+            }
+            _spaceReset.value = st
+        }
+        st = st.copy(current = null, finished = true)
+        _spaceReset.value = st
+        top.niunaijun.blackbox.utils.SpaceLog.i("space_reset", null, userId,
+            "done: ${st.reset} of ${st.total} app(s) reset, ${st.accounts} account(s) removed, ${st.failed} failed")
+        refresh()
+        st
     }
 
     /** Locks every app in one space behind the Mi Parallel PIN. Returns how many were newly locked. */

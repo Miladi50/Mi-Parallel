@@ -74,6 +74,30 @@ class SpaceTestProvider : ContentProvider() {
                     out.putString("result", "reset=$ok files=" + dataFileCount(pkg, user))
                 }
                 "datafiles" -> out.putString("result", "files=" + dataFileCount(arg ?: error("package missing"), user))
+                "accounts" -> out.putString("result", "accounts=" + top.niunaijun.blackbox.fake.frameworks.BAccountManager.get()
+                    .countAccountsForPackage(arg ?: error("package missing"), user))
+                "plant" -> {
+                    // 1.10 CI: give a cloned app data (a file) and, when it has an authenticator, an account in space N
+                    val pkg = arg ?: error("package missing")
+                    val dir = File(top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(pkg, user), "files").apply { mkdirs() }
+                    File(dir, "mp_plant").writeText("plant")
+                    val acc = top.niunaijun.blackbox.fake.frameworks.BAccountManager.get().addAccountForPackage(pkg, "mp-plant-$user", user)
+                    out.putString("result", "planted files=" + dataFileCount(pkg, user) + " account=$acc")
+                }
+                "resetspace" -> {
+                    // 1.10: the space settings' "Reset space to factory", the same call the sheet makes
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val r = kotlinx.coroutines.runBlocking { store.refresh(); store.resetSpace(user) }
+                    out.putString("result", "reset=${r.reset} of ${r.total} accounts=${r.accounts} failed=${r.failed}")
+                }
+                "fre" -> {
+                    // 1.10: open the guest's Chromium-style first-run flow (FreHostActivity) inside the space
+                    val pkg = arg ?: "com.miladi.mptest.guest"
+                    val i = android.content.Intent().setClassName(pkg, "$pkg.FreHostActivity")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    BlackBoxCore.get().startActivity(i, user)
+                    out.putString("result", "fre started")
+                }
                 "group" -> {
                     // adb hook: the grid's selection-mode actions. arg = comma separated packages.
                     val pkgs = (arg ?: error("packages missing")).split(',').filter { it.isNotBlank() }

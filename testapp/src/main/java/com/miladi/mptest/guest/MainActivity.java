@@ -219,6 +219,14 @@ public class MainActivity extends Activity {
             getSharedPreferences("mp_mark", MODE_PRIVATE).edit().putBoolean("seen", true).apply();
             return "MP_MARK=" + (existed ? "kept" : "fresh");
         });
+        // 1.10: an account of the app's own authenticator, kept in the space (reset space to factory must remove it)
+        check("acct", () -> {
+            android.accounts.AccountManager am = android.accounts.AccountManager.get(this);
+            android.accounts.Account[] have = am.getAccountsByType(MpAuthService.TYPE);
+            boolean existed = have != null && have.length > 0;
+            if (!existed) am.addAccountExplicitly(new android.accounts.Account("mp-ci", MpAuthService.TYPE), null, null);
+            return "MP_ACCT=" + (existed ? "kept" : "fresh");
+        });
         check("cmdline", () -> {
             byte[] b = new byte[256];
             int n;

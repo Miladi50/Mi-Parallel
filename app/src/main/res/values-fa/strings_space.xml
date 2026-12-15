@@ -124,4 +124,15 @@
     <string name="space_lock_all_sub">هر کدام پیش از باز شدن پین می‌پارالل را می‌پرسند</string>
     <string name="space_lock_all_done">%1$d برنامه قفل شد</string>
     <string name="space_gms_failed_reason">تغییر سرویس‌های گوگل در این فضا ممکن نشد: %1$s</string>
+    <string name="space_reset_space">بازنشانی کارخانه‌ای فضا</string>
+    <string name="space_reset_space_sub">همهٔ برنامه‌ها نصب می‌مانند؛ همهٔ داده‌ها و حساب‌هایشان پاک می‌شود</string>
+    <string name="space_reset_space_title">%1$s به حالت کارخانه بازنشانی شود؟</string>
+    <string name="space_reset_space_body">هر %1$d برنامهٔ این فضا نصب می‌مانند، اما هر چه دارند پاک می‌شود: فایل‌ها، کش، پایگاه‌های داده، تنظیمات و همهٔ حساب‌هایی که داخلشان وارد شده‌اید. هر کدام دفعهٔ بعد مثل لحظه‌ای که تازه اضافه شده باز می‌شود. این کار برگشت‌پذیر نیست. برنامه‌های روی گوشی دست‌نخورده می‌مانند.</string>
+    <string name="space_reset_space_go">بازنشانی همه</string>
+    <string name="space_reset_space_empty">این فضا برنامه‌ای برای بازنشانی ندارد</string>
+    <string name="space_reset_space_progress_title">در حال بازنشانی %1$s…</string>
+    <string name="space_reset_space_progress">%1$d از %2$d · %3$s</string>
+    <string name="space_reset_space_done">%1$s مثل روز اول شد: %2$d برنامه بازنشانی و %3$d حساب حذف شد</string>
+    <string name="space_reset_space_partial">%1$d از %2$d برنامه بازنشانی شد و %3$d مورد ناموفق بود. جزئیات در گزارش‌ها است.</string>
+    <string name="space_clear_all_sub">فقط داده‌های برنامه‌ها پاک می‌شود؛ حساب‌های واردشده داخل فضا می‌مانند</string>
 </resources>

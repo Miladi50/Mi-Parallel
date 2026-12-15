@@ -49,6 +49,38 @@ public class BAccountManager extends BlackManager<IBAccountManagerService> {
         return removed;
     }
 
+    /** Mi Parallel 1.10 — accounts of the package's own authenticator in one space (reset-space check). */
+    public int countAccountsForPackage(String packageName, int userId) {
+        int n = 0;
+        try {
+            AuthenticatorDescription[] types = getService().getAuthenticatorTypes(userId);
+            if (types == null) return 0;
+            for (AuthenticatorDescription d : types) {
+                if (d == null || d.packageName == null || !d.packageName.equals(packageName)) continue;
+                Account[] accounts = getService().getAccountsAsUser(d.type, userId);
+                if (accounts != null) n += accounts.length;
+            }
+        } catch (Throwable t) {
+            return -1;
+        }
+        return n;
+    }
+
+    /** Mi Parallel 1.10 — adds an account of the package's own authenticator in one space (CI hook only). */
+    public boolean addAccountForPackage(String packageName, String name, int userId) {
+        try {
+            AuthenticatorDescription[] types = getService().getAuthenticatorTypes(userId);
+            if (types == null) return false;
+            for (AuthenticatorDescription d : types) {
+                if (d == null || d.packageName == null || !d.packageName.equals(packageName)) continue;
+                return getService().addAccountExplicitly(new Account(name, d.type), null, null, userId);
+            }
+        } catch (Throwable t) {
+            t.printStackTrace();
+        }
+        return false;
+    }
+
     public String getPassword(Account account) {
         try {
             return getService().getPassword(account, BActivityThread.getUserId());

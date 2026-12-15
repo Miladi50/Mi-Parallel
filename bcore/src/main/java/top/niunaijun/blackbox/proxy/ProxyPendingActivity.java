@@ -25,6 +25,28 @@ public class ProxyPendingActivity extends Activity {
             return;
         pendingActivityRecord.mTarget.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         pendingActivityRecord.mTarget.setExtrasClassLoader(BlackBoxCore.getApplication().getClassLoader());
+        // 1.10: extras of the sender's fill-in intent (PendingIntent.send(context, code, fillIn)) were merged by the
+        // system into the shadow intent; hand them on to the real target like Intent.fillIn would.
+        try {
+            Bundle extras = getIntent().getExtras();
+            if (extras != null) {
+                Bundle fill = new Bundle();
+                for (String k : extras.keySet()) {
+                    if (k != null && !k.startsWith("_B_|")) {
+                        Object v = extras.get(k);
+                        if (v instanceof android.os.Parcelable) fill.putParcelable(k, (android.os.Parcelable) v);
+                        else if (v instanceof java.io.Serializable) fill.putSerializable(k, (java.io.Serializable) v);
+                        else if (v == null) fill.putString(k, null);
+                    }
+                }
+                if (!fill.isEmpty()) pendingActivityRecord.mTarget.putExtras(fill);
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "fill-in extras not copied: " + t);
+        }
+        top.niunaijun.blackbox.utils.SpaceLog.i("pending_open", pendingActivityRecord.mTarget.getComponent() != null
+                        ? pendingActivityRecord.mTarget.getComponent().getPackageName() : pendingActivityRecord.mTarget.getPackage(),
+                pendingActivityRecord.mUserId, "PendingIntent opens " + pendingActivityRecord.mTarget.getComponent());
         startActivity(pendingActivityRecord.mTarget);
     }
 
