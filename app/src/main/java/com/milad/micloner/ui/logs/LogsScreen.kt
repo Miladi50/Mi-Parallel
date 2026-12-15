@@ -151,6 +151,7 @@ fun LogsScreen(target: LogsTarget) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val store = (context.applicationContext as MiParallelApp).space
+    justNow = stringResource(R.string.rp_just_now)
     val appsFlow = remember(store) { store?.apps ?: kotlinx.coroutines.flow.MutableStateFlow<Map<Int, List<com.milad.micloner.space.SpaceApp>>?>(null) }
     val storeApps by appsFlow.collectAsState()
     var reload by remember { mutableIntStateOf(0) }
@@ -557,8 +558,13 @@ private fun StatTile(n: Int, label: String, bg: Color, fg: Color, icon: Int, mod
     }
 }
 
-private fun relative(t: Long): String =
-    if (t <= 0) "" else DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+private var justNow: String = "Just now"
+
+private fun relative(t: Long): String = when {
+    t <= 0 -> ""
+    System.currentTimeMillis() - t in 0 until 60_000 -> justNow
+    else -> DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+}
 
 @Composable
 private fun AppCard(s: AppSummary, who: Who, spaceName: String, showSpace: Boolean, onClick: () -> Unit) {
@@ -618,7 +624,7 @@ private fun SelectedAppHeader(pkg: String, who: Who, s: AppSummary?, onClear: ()
         AppAvatar(pkg, who, 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(who.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(who.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.onPrimaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
             PkgLine(pkg)
         }
         if (s != null) HealthBadge(s.health)

@@ -4,7 +4,7 @@
     <string name="rp_tab_events">Timeline</string>
     <string name="rp_stat_ok">Working</string>
     <string name="rp_stat_issues">With issues</string>
-    <string name="rp_stat_crashes">Crash reports</string>
+    <string name="rp_stat_crashes">Crashes</string>
     <string name="rp_status_ok">OK</string>
     <string name="rp_status_crashed">Crashed</string>
     <string name="rp_status_hang">Not responding</string>
@@ -67,4 +67,5 @@
     <string name="rp_ex_other">Error</string>
     <string name="rp_space">Space %1$d</string>
     <string name="rp_mi_parallel">Mi Parallel</string>
+    <string name="rp_just_now">Just now</string>
 </resources>

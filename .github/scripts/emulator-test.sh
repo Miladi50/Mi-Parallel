@@ -89,7 +89,7 @@ guest_report() { adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep "G
 REP="$(guest_report)"
 log "guest report (bypass off): $REP"
 # 1.6: the isolated-service bind reports asynchronously; take it now, before any "logcat -c" below
-ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep GUEST_ISO | tail -1)"
+ISO_LINE="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_ISO MP_' | tail -1)"
 # 1.8: renderer churn (bind isolated service, kill it while bound, unbind, next); report comes after ~6 rounds
 CHURN_LINE=""
 for t in $(seq 1 30); do
@@ -527,6 +527,14 @@ uidump "$OUT/ui/reports-overview.xml"
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs --es log_pkg "$GUEST" >/dev/null 2>&1; sleep 4
 adb exec-out screencap -p > "$OUT/ui/reports-app.png" || true
 uidump "$OUT/ui/reports-app.xml"
+WH="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)"; SW="${WH%x*}"; SH="${WH#*x}"
+if [ -n "$SW" ] && [ -n "$SH" ]; then
+  adb shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/5)) 400 >/dev/null 2>&1; sleep 2
+  adb exec-out screencap -p > "$OUT/ui/reports-app-timeline.png" || true
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open logs >/dev/null 2>&1; sleep 3
+  adb shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/5)) 400 >/dev/null 2>&1; sleep 2
+  adb exec-out screencap -p > "$OUT/ui/reports-overview-apps.png" || true
+fi
 if grep -q 'text="MP Guest Test"' "$OUT/ui/reports-overview.xml" 2>/dev/null && grep -q 'MP Guest Test' "$OUT/ui/reports-app.xml" 2>/dev/null; then UI_LABEL_OK=1; fi
 log "INFO reports overview texts: $(grep -o 'text="[^"]\{1,40\}"' "$OUT/ui/reports-overview.xml" 2>/dev/null | head -24 | tr '\n' ' ')"
 log "RESULT Reports screen shows the app's name (MP Guest Test) in the overview and the app view: $([ "$UI_LABEL_OK" = 1 ] && echo PASS || echo FAIL)"

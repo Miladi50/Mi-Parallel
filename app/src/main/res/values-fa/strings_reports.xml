@@ -67,4 +67,5 @@
     <string name="rp_ex_other">خطا</string>
     <string name="rp_space">فضای %1$d</string>
     <string name="rp_mi_parallel">می پارالل</string>
+    <string name="rp_just_now">همین الان</string>
 </resources>
