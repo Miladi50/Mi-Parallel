@@ -103,4 +103,28 @@ public final class GuestPendingIntents {
         return new Uri.Builder().scheme("mppi").authority("u" + userId).appendPath(Integer.toHexString(sb.toString().hashCode()))
                 .appendQueryParameter("k", sb.toString()).build();
     }
+
+    /** 1.11: extra keys of the receiver shadow (also read by ProxyPendingReceiver). */
+    public static final String EXTRA_KIND = "_B_|_pi_kind_";
+    public static final int KIND_BROADCAST = 1;
+    public static final int KIND_SERVICE = 4;
+    public static final int KIND_FOREGROUND_SERVICE = 5;
+
+    /**
+     * The intent the system is given instead of a guest's broadcast/service PendingIntent target: an explicit broadcast
+     * to the host's ProxyPendingReceiver (in the engine process) carrying the target and the space. The data URI keeps
+     * the guest's PendingIntent identity (and the kind, so a broadcast and a service PendingIntent of the same intent
+     * stay two PendingIntents, as they are for a normal app).
+     */
+    public static Intent shadowForReceiver(Intent target, int type, int userId) {
+        Intent shadow = new Intent();
+        shadow.setComponent(new android.content.ComponentName(top.niunaijun.blackbox.BlackBoxCore.getHostPkg(),
+                top.niunaijun.blackbox.proxy.ProxyPendingReceiver.class.getName()));
+        top.niunaijun.blackbox.proxy.record.ProxyBroadcastRecord.saveStub(shadow, target, userId);
+        shadow.putExtra(EXTRA_KIND, type);
+        Uri id = identity(target, userId);
+        shadow.setData(id.buildUpon().appendQueryParameter("t", String.valueOf(type)).build());
+        if ((target.getFlags() & Intent.FLAG_RECEIVER_FOREGROUND) != 0) shadow.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return shadow;
+    }
 }

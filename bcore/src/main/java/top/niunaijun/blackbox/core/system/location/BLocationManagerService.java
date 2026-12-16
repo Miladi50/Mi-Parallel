@@ -230,28 +230,43 @@ public class BLocationManagerService extends IBLocationManagerService.Stub imple
         mLocationListeners.remove(listener);
     }
 
+    /**
+     * 1.11: pushes the fake location to one listener once a second while it is registered. The inherited loop spun
+     * without sleeping whenever the record or location was missing (a busy core in the engine process), never ended
+     * after removeUpdates, and called onLocationChanged(Location) — the pre-Android-12 signature; on 12+ the listener
+     * takes (List<Location>, IRemoteCallback), so no app ever got an update there.
+     */
     private void addTask(IBinder locationListener) {
         mThreadPool.execute(() -> {
-            BLocation lastLocation = null;
-            long l = System.currentTimeMillis();
-            while (locationListener.pingBinder()) {
-                IInterface iInterface = BRILocationListenerStub.get().asInterface(locationListener);
-                LocationRecord locationRecord = mLocationListeners.get(locationListener);
-                if (locationRecord == null)
-                    continue;
-                BLocation location = getLocation(locationRecord.userId, locationRecord.packageName);
-                if (location == null)
-                    continue;
-                if (location.equals(lastLocation) && (System.currentTimeMillis() - l) < 3000) {
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException ignored) {
-                    }
-                    continue;
+            IInterface listener = BRILocationListenerStub.get().asInterface(locationListener);
+            java.lang.reflect.Method m = null;
+            if (listener != null) {
+                for (java.lang.reflect.Method x : listener.getClass().getMethods()) {
+                    if (x.getName().equals("onLocationChanged")) { m = x; if (x.getParameterTypes().length == 2) break; }
                 }
-                lastLocation = location;
-                l = System.currentTimeMillis();
-                BlackBoxCore.get().getHandler().post(() -> BRILocationListener.get(iInterface).onLocationChanged(location.convert2SystemLocation()));
+            }
+            BLocation lastLocation = null;
+            long last = 0;
+            while (m != null && locationListener.isBinderAlive() && mLocationListeners.containsKey(locationListener)) {
+                LocationRecord record = mLocationListeners.get(locationListener);
+                BLocation location = record == null ? null : getLocation(record.userId, record.packageName);
+                long now = System.currentTimeMillis();
+                if (location != null && (!location.equals(lastLocation) || now - last >= 3000)) {
+                    lastLocation = location;
+                    last = now;
+                    try {
+                        android.location.Location sys = location.convert2SystemLocation();
+                        if (m.getParameterTypes().length == 2) m.invoke(listener, java.util.Collections.singletonList(sys), null);
+                        else m.invoke(listener, sys);
+                    } catch (Throwable t) {
+                        Slog.w(TAG, "fake location push failed: " + t);
+                    }
+                }
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
             }
         });
     }

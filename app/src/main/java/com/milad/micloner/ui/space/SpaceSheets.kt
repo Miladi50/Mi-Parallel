@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -220,6 +221,10 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     var antiDetect by remember(app.packageName) { mutableStateOf(store.isAntiDetect(app.packageName)) }
     var deviceProfile by remember(app.packageName) { mutableStateOf(store.deviceProfile(app.packageName)) }
     var profilePicker by remember { mutableStateOf(false) }
+    // 1.11: storage used by the app in this space (computed off the main thread when the sheet opens)
+    var storage by remember(app.key) { mutableStateOf<com.milad.micloner.space.SpaceStore.AppStorage?>(null) }
+    var storageDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(app.key) { storage = store.storageOf(app) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -261,6 +266,8 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 store.profileNameOf(deviceProfile) ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
             OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_location),
                 app.fakeLocation?.let { "%.5f, %.5f".format(java.util.Locale.US, it.first, it.second) } ?: stringResource(R.string.space_fake_location_off)) { location = true }
+            OptionRow(R.drawable.ms_folder_open, stringResource(R.string.st_title),
+                storage?.let { stringResource(R.string.st_summary, fmtBytes(it.total), fmtBytes(it.cache)) } ?: stringResource(R.string.st_measuring)) { storageDialog = true }
             OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_stop), stringResource(R.string.space_stop_sub)) {
                 scope.launch { store.stop(app) }; Toast.makeText(context, R.string.space_stopped, Toast.LENGTH_SHORT).show(); onDismiss()
             }
@@ -286,6 +293,38 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 store.launchDetached { store.setDeviceProfile(app, id) }
                 Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
             },
+        )
+    }
+    if (storageDialog) {
+        val st = storage
+        AlertDialog(
+            onDismissRequest = { storageDialog = false },
+            icon = { Icon(painterResource(R.drawable.ms_folder_open), null) },
+            title = { Text(stringResource(R.string.st_title)) },
+            text = {
+                Column {
+                    Text(app.title, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(10.dp))
+                    StorageLine(stringResource(R.string.st_data), st?.let { fmtBytes(it.data - it.cache) })
+                    StorageLine(stringResource(R.string.st_cache), st?.let { fmtBytes(it.cache) })
+                    StorageLine(stringResource(R.string.st_external), st?.let { fmtBytes(it.external) })
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+                    StorageLine(stringResource(R.string.st_total), st?.let { fmtBytes(it.total) }, bold = true)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.st_cache_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = (st?.cache ?: 0L) > 0L, onClick = {
+                    storageDialog = false
+                    store.launchDetached {
+                        val freed = store.clearCache(app)
+                        Toast.makeText(context, context.getString(R.string.st_cache_cleared, fmtBytes(freed)), Toast.LENGTH_SHORT).show()
+                        storage = store.storageOf(app)
+                    }
+                }) { Text(stringResource(R.string.st_clear_cache)) }
+            },
+            dismissButton = { TextButton(onClick = { storageDialog = false }) { Text(stringResource(R.string.launch_close)) } },
         )
     }
     if (location) LocationDialog(app.fakeLocation, onDismiss = { location = false }) { ll ->
@@ -390,10 +429,25 @@ private fun LocationDialog(current: Pair<Double, Double>?, onDismiss: () -> Unit
             Column {
                 Text(stringResource(R.string.space_fake_location_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(lat, { lat = it }, label = { Text(stringResource(R.string.space_latitude)) }, singleLine = true,
+                // 1.11: one-tap cities; a "lat, lng" pair pasted into either field (as copied from a map) is split
+                Text(stringResource(R.string.loc_presets), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(LOCATION_PRESETS.size) { i ->
+                        val p = LOCATION_PRESETS[i]
+                        val picked = la == p.lat && ln == p.lng
+                        androidx.compose.material3.FilterChip(
+                            selected = picked,
+                            onClick = { lat = p.lat.toString(); lng = p.lng.toString() },
+                            label = { Text(stringResource(p.name)) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(lat, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lat = v } }, label = { Text(stringResource(R.string.space_latitude)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(lng, { lng = it }, label = { Text(stringResource(R.string.space_longitude)) }, singleLine = true,
+                OutlinedTextField(lng, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lng = v } }, label = { Text(stringResource(R.string.space_longitude)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             }
         },
@@ -641,3 +695,46 @@ private fun stageText(s: com.milad.micloner.space.AddStage): String = stringReso
     com.milad.micloner.space.AddStage.DONE -> R.string.stage_done
     com.milad.micloner.space.AddStage.FAILED -> R.string.stage_failed
 })
+
+
+/** 1.11: city shortcuts for the fake location (centre coordinates). */
+private data class LocPreset(val name: Int, val lat: Double, val lng: Double)
+
+private val LOCATION_PRESETS = listOf(
+    LocPreset(R.string.city_tehran, 35.6892, 51.3890),
+    LocPreset(R.string.city_mashhad, 36.2972, 59.6067),
+    LocPreset(R.string.city_isfahan, 32.6539, 51.6660),
+    LocPreset(R.string.city_shiraz, 29.5918, 52.5837),
+    LocPreset(R.string.city_tabriz, 38.0800, 46.2919),
+    LocPreset(R.string.city_kish, 26.5326, 53.9802),
+    LocPreset(R.string.city_istanbul, 41.0082, 28.9784),
+    LocPreset(R.string.city_dubai, 25.2048, 55.2708),
+    LocPreset(R.string.city_london, 51.5074, -0.1278),
+    LocPreset(R.string.city_paris, 48.8566, 2.3522),
+    LocPreset(R.string.city_berlin, 52.5200, 13.4050),
+    LocPreset(R.string.city_newyork, 40.7128, -74.0060),
+    LocPreset(R.string.city_tokyo, 35.6762, 139.6503),
+)
+
+/** "35.68, 51.38" / "35.68,51.38" / "geo:35.68,51.38" / "…@35.68,51.38,15z" -> the two numbers, else null. */
+private fun splitPair(v: String): Pair<String, String>? {
+    val m = Regex("(-?\\d{1,3}(?:[.٫]\\d+)?)\\s*[,،]\\s*(-?\\d{1,3}(?:[.٫]\\d+)?)").find(v) ?: return null
+    if (!v.contains(',') && !v.contains('،')) return null
+    return m.groupValues[1].replace('٫', '.') to m.groupValues[2].replace('٫', '.')
+}
+
+fun fmtBytes(b: Long): String {
+    val u = arrayOf("B", "KB", "MB", "GB")
+    var v = b.toDouble(); var i = 0
+    while (v >= 1024 && i < u.size - 1) { v /= 1024; i++ }
+    return "\u2066" + (if (i == 0) "${b} B" else String.format(java.util.Locale.US, "%.1f %s", v, u[i])) + "\u2069"
+}
+
+@Composable
+private fun StorageLine(label: String, value: String?, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+        Text(value ?: "…", style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}

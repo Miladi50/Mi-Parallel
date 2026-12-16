@@ -219,6 +219,43 @@ class SpaceTestProvider : ContentProvider() {
                         out.putString("result", if (r != null && r.success) "OK installed=${core.isInstallGms(user)}" else "FAIL ${r?.packageName} ${r?.msg}")
                     }
                 }
+                "storage" -> {
+                    // 1.11: per-app storage as the options sheet shows it
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val app = store.find(arg ?: error("package missing"), user) ?: error("not in space")
+                    val st = kotlinx.coroutines.runBlocking { store.storageOf(app) }
+                    out.putString("result", "data=${st.data} cache=${st.cache} external=${st.external}")
+                }
+                "plantcache" -> {
+                    val pkg = arg ?: error("package missing")
+                    val dir = File(top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(pkg, user), "cache").apply { mkdirs() }
+                    File(dir, "mp_cache_blob").writeBytes(ByteArray(256 * 1024))
+                    out.putString("result", "planted cache files=" + dataFileCount(pkg, user))
+                }
+                "clearcache" -> {
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val pkg = arg ?: error("package missing")
+                    val app = store.find(pkg, user) ?: error("not in space")
+                    val freed = kotlinx.coroutines.runBlocking { store.clearCache(app) }
+                    val markKept = File(top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(pkg, user), "files/mp_mark").isFile
+                    out.putString("result", "freed=$freed files=" + dataFileCount(pkg, user) + " mark_kept=$markKept")
+                }
+                "fakeloc" -> {
+                    // 1.11: set (lat,lng extras as strings) or clear (no extras) the fake location of one app
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    val app = store.find(arg ?: error("package missing"), user) ?: error("not in space")
+                    val lat = extras?.getString("lat")?.toDoubleOrNull()
+                    val lng = extras?.getString("lng")?.toDoubleOrNull()
+                    kotlinx.coroutines.runBlocking { store.setFakeLocation(app, if (lat != null && lng != null) lat to lng else null) }
+                    runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
+                    out.putString("result", "fakeloc=" + (if (lat != null) "$lat,$lng" else "off"))
+                }
+                "layout" -> {
+                    // 1.11: home layout (grid | cards), the same call the settings switch makes
+                    val store = (ctx.applicationContext as? com.milad.micloner.MiParallelApp)?.space ?: error("space not ready")
+                    if (arg != null) store.setHomeLayout(arg)
+                    out.putString("result", "layout=" + store.homeLayout.value)
+                }
                 "uninstall" -> {
                     BlackBoxCore.get().uninstallPackageAsUser(arg, user)
                     out.putString("result", "OK")

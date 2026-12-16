@@ -186,6 +186,13 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
 
     @Override
     public void scheduleBroadcastReceiver(Intent intent, PendingResultData pendingResultData, int userId) throws RemoteException {
+        // 1.11: a guest PendingIntent firing (alarm, notification action) must reach its receiver even when the
+        // receiver's process is not running — start it, the way the system starts an app for its own broadcast.
+        // Plain system broadcasts (the shared receiver's shadows) keep the old rule: running processes only.
+        boolean fromPending = intent.hasCategory(top.niunaijun.blackbox.proxy.ProxyPendingReceiver.CATEGORY_PENDING);
+        if (fromPending) {
+            intent.removeCategory(top.niunaijun.blackbox.proxy.ProxyPendingReceiver.CATEGORY_PENDING);
+        }
         List<ResolveInfo> resolves = BPackageManagerService.get().queryBroadcastReceivers(intent, GET_META_DATA, null, userId);
 
         if (resolves.isEmpty()) {
@@ -196,7 +203,16 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         mBroadcastManager.sendBroadcast(pendingResultData);
         for (ResolveInfo resolve : resolves) {
             ProcessRecord processRecord = BProcessManagerService.get().findProcessRecord(resolve.activityInfo.packageName, resolve.activityInfo.processName, userId);
-            if (processRecord != null) {
+            if (processRecord == null && fromPending) {
+                try {
+                    processRecord = BProcessManagerService.get().startProcessLocked(resolve.activityInfo.packageName,
+                            resolve.activityInfo.processName, userId, -1, Binder.getCallingPid());
+                } catch (Throwable t) {
+                    top.niunaijun.blackbox.utils.SpaceLog.w("pending_fire", resolve.activityInfo.packageName, userId, "could not start "
+                            + resolve.activityInfo.processName + " for a PendingIntent", t);
+                }
+            }
+            if (processRecord != null && processRecord.bActivityThread != null) {
                 ReceiverData data = new ReceiverData();
                 data.intent = intent;
                 data.activityInfo = resolve.activityInfo;

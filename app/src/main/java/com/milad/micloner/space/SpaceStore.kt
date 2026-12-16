@@ -67,6 +67,9 @@ sealed interface AddResult {
  * and per-app settings (custom name, lock, hide from the grid, fake location). Runtime calls go to [BlackBoxCore];
  * Mi Parallel's own metadata lives in shared preferences ("space_meta").
  */
+const val LAYOUT_GRID = "grid"
+const val LAYOUT_CARDS = "cards"
+
 class SpaceStore(private val context: Context, private val scope: CoroutineScope) {
     private val prefs = context.getSharedPreferences("space_meta", Context.MODE_PRIVATE)
     private val lock = Mutex()
@@ -121,6 +124,15 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     var onboardingDone: Boolean
         get() = prefs.getBoolean("onboarding_done", false)
         set(v) { prefs.edit().putBoolean("onboarding_done", v).apply() }
+
+    /** 1.11: home layout — "grid" (the app grid of one space, default) or "cards" (every space as a card). */
+    private val _homeLayout = MutableStateFlow(prefs.getString("home_layout", LAYOUT_GRID) ?: LAYOUT_GRID)
+    val homeLayout: kotlinx.coroutines.flow.StateFlow<String> = _homeLayout
+    fun setHomeLayout(v: String) {
+        val value = if (v == LAYOUT_CARDS) LAYOUT_CARDS else LAYOUT_GRID
+        prefs.edit().putString("home_layout", value).apply()
+        _homeLayout.value = value
+    }
 
     var selectedSpace: Int
         get() = prefs.getInt("selected_space", 0)
@@ -362,6 +374,51 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.set(app.packageName, profileId) }
         runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
         Unit
+    }
+
+    // ---- 1.11: storage of one app inside its space -------------------------------------------------------------
+
+    data class AppStorage(val data: Long, val cache: Long, val external: Long) {
+        val total: Long get() = data + external
+    }
+
+    private fun dirSize(f: java.io.File?): Long = runCatching {
+        if (f == null || !f.exists()) 0L else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    /** Bytes the app uses in this space: its data dir (incl. cache), its cache dirs alone, and its external dir + OBB. */
+    suspend fun storageOf(app: SpaceApp): AppStorage = withContext(Dispatchers.IO) {
+        val data = dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(app.packageName, app.userId)) +
+            dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getDeDataDir(app.packageName, app.userId))
+        val cache = cacheDirs(app).sumOf { dirSize(it) }
+        val ext = dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataDir(app.packageName, app.userId)) +
+            dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getExternalObbDir(app.packageName, app.userId))
+        AppStorage(data, cache, ext)
+    }
+
+    private fun cacheDirs(app: SpaceApp): List<java.io.File> {
+        val d = top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(app.packageName, app.userId)
+        val de = top.niunaijun.blackbox.core.env.BEnvironment.getDeDataDir(app.packageName, app.userId)
+        return listOf(
+            java.io.File(d, "cache"), java.io.File(d, "code_cache"),
+            java.io.File(de, "cache"), java.io.File(de, "code_cache"),
+            top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataCacheDir(app.packageName, app.userId),
+        )
+    }
+
+    /** Empties the app's cache folders only (logins, settings and files stay). Returns the bytes freed. */
+    suspend fun clearCache(app: SpaceApp): Long = withContext(Dispatchers.IO) {
+        runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
+        var freed = 0L
+        for (dir in cacheDirs(app)) {
+            if (!dir.isDirectory) continue
+            dir.listFiles()?.forEach { child ->
+                val size = dirSize(child)
+                if (child.deleteRecursively()) freed += size
+            }
+        }
+        runCatching { top.niunaijun.blackbox.utils.SpaceLog.i("cache_cleared", app.packageName, app.userId, "freed $freed bytes") }
+        freed
     }
 
     /** Fake GPS position for one app in one space (null = real location). */

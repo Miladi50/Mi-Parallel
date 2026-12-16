@@ -206,13 +206,93 @@ public class ILocationManagerProxy extends BinderInvocationStub {
         }
     }
 
+    /** 1.11: with a fake location every provider is "on"; otherwise the phone's real answer (was always gps=true). */
     @ProxyMethod("isProviderEnabledForUser")
     public static class isProviderEnabledForUser extends MethodHook {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String provider = (String) args[0];
-            return Objects.equals(provider, LocationManager.GPS_PROVIDER);
+            if (BLocationManager.isFakeLocationEnable()) return true;
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable t) {
+                return Objects.equals(args[0], LocationManager.GPS_PROVIDER);
+            }
+        }
+    }
+
+    @ProxyMethod("isLocationEnabledForUser")
+    public static class IsLocationEnabledForUser extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (BLocationManager.isFakeLocationEnable()) return true;
+            return method.invoke(who, args);
+        }
+    }
+
+    private static IInterface findListener(Object[] args, String descriptorPart) {
+        if (args == null) return null;
+        for (Object a : args) {
+            if (a instanceof IInterface) {
+                try {
+                    String d = ((IInterface) a).asBinder().getInterfaceDescriptor();
+                    if (d != null && d.contains(descriptorPart)) return (IInterface) a;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 1.11: Android 12+ name of requestLocationUpdates(listener): the fake location is pushed to the listener. */
+    @ProxyMethod("registerLocationListener")
+    public static class RegisterLocationListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (BLocationManager.isFakeLocationEnable()) {
+                IInterface l = findListener(args, "ILocationListener");
+                if (l != null) {
+                    BLocationManager.get().requestLocationUpdates(l.asBinder());
+                    return null;
+                }
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("unregisterLocationListener")
+    public static class UnregisterLocationListener extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            IInterface l = findListener(args, "ILocationListener");
+            if (l != null) BLocationManager.get().removeUpdates(l.asBinder());
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+    }
+
+    /** 1.11: Android 11+ one-shot location (FusedLocation-less apps, LocationManagerCompat): answered with the fake. */
+    @ProxyMethod("getCurrentLocation")
+    public static class GetCurrentLocation extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (BLocationManager.isFakeLocationEnable()) {
+                IInterface cb = findListener(args, "ILocationCallback");
+                BLocation loc = BLocationManager.get().getLocation(BActivityThread.getUserId(), BActivityThread.getAppPackageName());
+                if (cb != null && loc != null) {
+                    try {
+                        for (Method x : cb.getClass().getMethods()) {
+                            if (x.getName().equals("onLocation")) { x.invoke(cb, loc.convert2SystemLocation()); break; }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+            }
+            return method.invoke(who, args);
         }
     }
 

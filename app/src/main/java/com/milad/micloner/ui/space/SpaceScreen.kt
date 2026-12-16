@@ -155,6 +155,9 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     val jobs by store.queue.jobs.collectAsState()
     val launching by store.launches.states.collectAsState()
     val spaceReset by store.spaceReset.collectAsState()
+    val homeLayout by store.homeLayout.collectAsState()
+    val cardsLayout = homeLayout == com.milad.micloner.space.LAYOUT_CARDS
+    var renameTarget by remember { mutableStateOf<SpaceInfo?>(null) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     var launchError by remember { mutableStateOf<SpaceApp?>(null) }
     var addError by remember { mutableStateOf<com.milad.micloner.space.AddJob?>(null) }
@@ -193,6 +196,59 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
             drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = if (ex.isDark) 0.22f else 0.16f), Color.Transparent), Offset(size.width * 0.85f, 0f), size.width), size.width, Offset(size.width * 0.85f, 0f))
             drawCircle(Brush.radialGradient(listOf(ex.glow.copy(alpha = ex.glow.alpha * 1.8f), Color.Transparent), Offset(0f, size.height * 0.4f), size.width * 0.8f), size.width * 0.8f, Offset(0f, size.height * 0.4f))
         }
+        if (cardsLayout) {
+            val totalApps = allApps?.values?.sumOf { list -> list.count { showHidden || !it.hidden } } ?: 0
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navClearance()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") {
+                    SpaceHeader(
+                        space, totalApps,
+                        onSettings = { spaceSettings = true },
+                        subtitle = androidx.compose.ui.res.pluralStringResource(R.plurals.cards_space_count, spaces.size, spaces.size) + " · " +
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.space_app_count, totalApps, totalApps),
+                        cards = true,
+                        onToggleLayout = { store.setHomeLayout(com.milad.micloner.space.LAYOUT_GRID) },
+                    )
+                }
+                if (!store.available) item(key = "unavailable") { UnavailableCard(store.unavailableReason) { onViewLog(null) } }
+                if (onboarding && store.available) item(key = "onboarding") {
+                    OnboardingCard(onDone = { onboarding = false; store.onboardingDone = true }, onAdd = { adding = true; onboarding = false; store.onboardingDone = true })
+                }
+                if (jobs.isNotEmpty()) item(key = "queue") { QueueCard(jobs, onClick = onShowProgress) }
+                spaces.forEachIndexed { index, s ->
+                    item(key = "space_" + s.id) {
+                        val list = allApps?.get(s.id).orEmpty().filter { showHidden || !it.hidden }
+                        SpaceCard(
+                            space = s, number = index + 1, apps = list, launching = launching, available = store.available,
+                            onLaunch = { app ->
+                                val l = launching[com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)]
+                                if (l != null && l.failed) launchError = app else if (l == null) launchInSpace(context, store, app)
+                            },
+                            onOptions = { app -> haptics.performHapticFeedback(HapticFeedbackType.LongPress); optionsFor = app },
+                            onAdd = { selected = s.id; store.selectedSpace = s.id; adding = true },
+                            onSettings = { selected = s.id; store.selectedSpace = s.id; spaceSettings = true },
+                            onRename = { renameTarget = s },
+                            onOpenGrid = { selected = s.id; store.selectedSpace = s.id; store.setHomeLayout(com.milad.micloner.space.LAYOUT_GRID) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                if (store.available) item(key = "new_space") { NewSpaceCard { newSpace = true } }
+                if (hiddenCount > 0 || (allApps?.values?.any { l -> l.any { it.hidden } } == true)) item(key = "hidden") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        TextButton(onClick = { showHidden = !showHidden; store.showHidden = showHidden }) {
+                            Icon(painterResource(if (showHidden) R.drawable.ms_visibility_off else R.drawable.ms_visibility), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            val n = allApps?.values?.sumOf { l -> l.count { it.hidden } } ?: 0
+                            Text(stringResource(if (showHidden) R.string.space_hide_hidden else R.string.space_show_hidden, n))
+                        }
+                    }
+                }
+            }
+        } else
         LazyVerticalGrid(
             columns = GridCells.Adaptive(84.dp),
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
@@ -207,6 +263,7 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                     selecting = selecting,
                     onToggleSelect = { if (selecting) exitSelect() else selecting = true },
                     canSelect = apps.isNotEmpty(),
+                    onToggleLayout = { exitSelect(); store.setHomeLayout(com.milad.micloner.space.LAYOUT_CARDS) },
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "chips") {
@@ -426,6 +483,14 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
             }
         }
     }
+    renameTarget?.let { t ->
+        NameDialog(
+            title = stringResource(R.string.space_rename),
+            initial = spaceTitle(t),
+            onDismiss = { renameTarget = null },
+            onOk = { name -> renameTarget = null; scope.launch { store.renameSpace(t.id, name) } },
+        )
+    }
     if (newSpace) NameDialog(
         title = stringResource(R.string.space_new_title),
         initial = stringResource(R.string.space_default_name, (spaces.maxOfOrNull { it.id } ?: 0) + 2),
@@ -442,6 +507,9 @@ private fun SpaceHeader(
     selecting: Boolean = false,
     canSelect: Boolean = false,
     onToggleSelect: () -> Unit = {},
+    subtitle: String? = null,
+    cards: Boolean = false,
+    onToggleLayout: (() -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -452,7 +520,7 @@ private fun SpaceHeader(
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = c.onBackground)
             Text(
-                "${spaceTitle(space)} · " + androidx.compose.ui.res.pluralStringResource(R.plurals.space_app_count, count, count),
+                subtitle ?: ("${spaceTitle(space)} · " + androidx.compose.ui.res.pluralStringResource(R.plurals.space_app_count, count, count)),
                 style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -465,7 +533,16 @@ private fun SpaceHeader(
                 )
             }
         }
-        IconButton(onClick = onSettings) { Icon(painterResource(R.drawable.ms_tune), stringResource(R.string.space_settings), tint = c.onSurfaceVariant) }
+        if (onToggleLayout != null) {
+            IconButton(onClick = onToggleLayout) {
+                Icon(
+                    painterResource(if (cards) R.drawable.ms_apps else R.drawable.ms_view_agenda),
+                    stringResource(if (cards) R.string.layout_grid else R.string.layout_cards),
+                    tint = c.onSurfaceVariant,
+                )
+            }
+        }
+        if (!cards) IconButton(onClick = onSettings) { Icon(painterResource(R.drawable.ms_tune), stringResource(R.string.space_settings), tint = c.onSurfaceVariant) }
     }
 }
 

@@ -241,6 +241,7 @@ public class MainActivity extends Activity {
             Log.i(TAG, "GUEST_REPORT " + report.toString().replace('\n', ' '));
         }, 1500);
         Log.i(TAG, "GUEST_STARTED pkg=" + getPackageName() + " pid=" + android.os.Process.myPid());
+        PendingProbe.run(this);
     }
 
     private void probeLicensingBind() {

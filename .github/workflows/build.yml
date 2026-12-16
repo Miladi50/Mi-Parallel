@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
 
@@ -111,7 +111,7 @@ jobs:
   # space through the adb-only SpaceTestProvider, launches them and checks that the guest activity is on screen.
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -193,6 +193,32 @@ jobs:
           [ -n "$CURL_URL" ] && curl -sfL --max-time 600 -o emu-apks/cromite.apk "$CURL_URL" || echo "::warning::could not download Cromite"
           ls -la emu-apks
 
+      # 1.11: two more Chromium browsers, both from their makers' own public builds: Brave (GitHub releases,
+      # BraveMonox64.apk of the latest stable tag) and Chromium trunk (Google's chromium-browser-snapshots bucket,
+      # AndroidDesktop_x64 ChromePublic.apk — the newest Chromium code, close to Chrome Canary). Plus OCR, so the CI
+      # can check that the page really rendered (Chromium's web content is not in the accessibility tree).
+      - name: Download browsers (Brave, Chromium) + OCR
+        continue-on-error: true
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr imagemagick > /dev/null) || echo "::warning::no OCR"
+          BRAVE_URL=$(curl -s -H "Authorization: token ${{ github.token }}" "https://api.github.com/repos/brave/brave-browser/releases?per_page=30" \
+            | python3 -c "import json,sys
+          for r in json.load(sys.stdin):
+              if r['prerelease'] or r['draft']: continue
+              a=[x['browser_download_url'] for x in r['assets'] if x['name']=='BraveMonox64.apk']
+              if a: print(a[0]); break" || true)
+          echo "Brave: $BRAVE_URL"
+          [ -n "$BRAVE_URL" ] && curl -sfL --max-time 900 -o emu-apks/brave.apk "$BRAVE_URL" || echo "::warning::could not download Brave"
+          REV=$(curl -s https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/LAST_CHANGE || true)
+          echo "Chromium snapshot: $REV"
+          if [ -n "$REV" ]; then
+            curl -sfL --max-time 900 -o /tmp/chromium.zip "https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/$REV/chrome-android-desktop.zip" \
+              && unzip -j -o /tmp/chromium.zip 'chrome-android-desktop/apks/ChromePublic.apk' -d /tmp/chromium && mv /tmp/chromium/ChromePublic.apk emu-apks/chromium.apk \
+              || echo "::warning::could not download Chromium"
+            rm -f /tmp/chromium.zip
+          fi
+          ls -la emu-apks; df -h . | tail -1
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -206,7 +232,7 @@ jobs:
           arch: x86_64
           target: google_apis
           force-avd-creation: false
-          disk-size: 8G
+          disk-size: 14G
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true

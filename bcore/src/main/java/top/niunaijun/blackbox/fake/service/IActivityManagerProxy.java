@@ -401,6 +401,15 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             // real Play Store, never to a Play copy inside the space (which crash-loops, so the bind hung). Same
             // intent, same connection; the system attributes it to Mi Parallel. See HostPlayRoute.
             String resolvedPkg = resolveInfo != null && resolveInfo.serviceInfo != null ? resolveInfo.serviceInfo.packageName : null;
+            if (top.niunaijun.blackbox.core.env.HostPlayRoute.routeService(intent, resolvedPkg)
+                    && top.niunaijun.blackbox.core.env.HostPlayRoute.isIdentityBound(intent)) {
+                try {
+                    top.niunaijun.blackbox.utils.SpaceLog.i("play_route", BActivityThread.getAppPackageName(), userId,
+                            "bind " + intent.getAction() + " -> not available in the space (as on a phone without Play)");
+                } catch (Throwable ignored) {
+                }
+                return (method.getReturnType() == boolean.class) ? (Object) Boolean.FALSE : (Object) 0;
+            }
             if (top.niunaijun.blackbox.core.env.HostPlayRoute.routeService(intent, resolvedPkg)) {
                 args[callingPackageIndex] = BlackBoxCore.getHostPkg();
                 Object r;
@@ -646,6 +655,29 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         if (intent != null) shadow.setData(GuestPendingIntents.identity(intent, BActivityThread.getUserId()));
                         intents[i] = shadow;
                         break;
+                    case ActivityManagerCompat.INTENT_SENDER_BROADCAST:
+                    case ActivityManagerCompat.INTENT_SENDER_SERVICE:
+                    case 5 /* INTENT_SENDER_FOREGROUND_SERVICE */:
+                        // 1.11: broadcast and service PendingIntents (alarms, notification action buttons, geofences,
+                        // media buttons...) used to go to the system unchanged and owned by the host: when fired, the
+                        // system delivered the raw guest intent outside the space (to the same app installed on the
+                        // phone, or nowhere). They now target the engine's ProxyPendingReceiver, which hands the
+                        // original intent (plus the sender's fill-in extras) to the guest inside its space.
+                        if (intent == null) break;
+                        intents[i] = GuestPendingIntents.shadowForReceiver(intent, type, BActivityThread.getUserId());
+                        break;
+                }
+            }
+            if (type == ActivityManagerCompat.INTENT_SENDER_SERVICE || type == 5) {
+                args[0] = ActivityManagerCompat.INTENT_SENDER_BROADCAST;
+            }
+            if (type != ActivityManagerCompat.INTENT_SENDER_ACTIVITY) {
+                // the resolved types belonged to the guest intents; the shadows carry no MIME type
+                for (int k = 0; k < args.length; k++) {
+                    if (args[k] instanceof String[] && ((String[]) args[k]).length == intents.length) {
+                        args[k] = new String[intents.length];
+                        break;
+                    }
                 }
             }
             IInterface invoke = (IInterface) method.invoke(who, args);
@@ -790,16 +822,21 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             // Activity senders created through the engine open ProxyPendingActivity -> the guest's activity, so
             // they are sent for real (Chromium's first-run "Start browsing"/"Stay signed out" relies on it).
             IInterface sender = GuestPendingIntents.findSender(args);
-            if (sender != null && GuestPendingIntents.isActivitySender(who, sender)) {
+            // 1.11: every PendingIntent a guest creates now points at the host (ProxyPendingActivity for activities,
+            // ProxyPendingReceiver for broadcasts and services), so sending one for real cannot leave the space.
+            // PendingIntents the guest got from someone else (another app, the system) are sent as they are, which is
+            // what PendingIntent.send() means. Nothing is answered "sent" without being sent any more.
+            if (sender != null) {
                 try {
                     Object r = method.invoke(who, args);
                     top.niunaijun.blackbox.utils.SpaceLog.i("pending_send", BActivityThread.getAppPackageName(),
-                            BActivityThread.getUserId(), "activity PendingIntent sent, result=" + r);
+                            BActivityThread.getUserId(), (GuestPendingIntents.isActivitySender(who, sender) ? "activity" : "broadcast/service")
+                                    + " PendingIntent sent, result=" + r);
                     return r;
                 } catch (java.lang.reflect.InvocationTargetException e) {
                     Throwable c = e.getCause() != null ? e.getCause() : e;
                     top.niunaijun.blackbox.utils.SpaceLog.w("pending_send", BActivityThread.getAppPackageName(),
-                            BActivityThread.getUserId(), "activity PendingIntent send failed", c);
+                            BActivityThread.getUserId(), "PendingIntent send failed", c);
                     throw c;
                 }
             }

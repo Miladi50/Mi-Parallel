@@ -153,6 +153,7 @@ private fun CategoryRow(cat: Category, onClick: () -> Unit) {
 private fun AppearancePage(settings: AppSettings) {
     val graph = LocalGraph.current
     val scope = rememberCoroutineScope()
+    HomeLayoutCard()
     AppearancePreviewCard(settings)
     ThemeStudioCard(settings.dynamicColor && Build.VERSION.SDK_INT >= 31) { scope.launch { graph.settings.setDynamic(false) } }
     LayoutStyleCard()

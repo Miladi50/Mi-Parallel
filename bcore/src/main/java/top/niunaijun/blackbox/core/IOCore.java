@@ -148,6 +148,8 @@ public class IOCore {
                 hideRoot(rule);
             }
             proc(rule);
+            // 1.11: Chromium guests get --no-sandbox from their own command-line file (see ChromiumFlags)
+            top.niunaijun.blackbox.core.env.ChromiumFlags.addRules(packageName, BlackBoxCore.getUserId(), packageInfo.dataDir, rule);
             if (bypass) {
                 rule.putAll(top.niunaijun.blackbox.core.env.AntiDetect.rules(context, packageName));
             }

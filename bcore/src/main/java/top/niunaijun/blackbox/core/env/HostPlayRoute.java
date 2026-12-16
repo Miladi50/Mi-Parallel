@@ -60,4 +60,28 @@ public final class HostPlayRoute {
         // store the user added (Bazaar, Myket) keeps opening there.
         return VENDING.equals(targetPackage(intent)) || VENDING.equals(resolvedPkg);
     }
+
+    /**
+     * 1.11: Play Core services that act on behalf of the CALLING app's own package — asset packs (Play Asset Delivery),
+     * in-app updates, in-app review, split install, Play Integrity. Routed to the phone's Play they are asked about the
+     * guest's package by Mi Parallel's uid, which Play cannot serve; the guest then waits on an answer that never fits
+     * (a game sitting on its first screen). They are refused at once instead, exactly what a phone without Play does
+     * (bindService returns false -> the Play Core library reports API_NOT_AVAILABLE and the app carries on).
+     * Licensing and billing keep going to the phone's Play (1.7 behaviour).
+     */
+    private static final String[] IDENTITY_BOUND = {
+            "com.google.android.play.core.assetmoduleservice.BIND_ASSET_MODULE_SERVICE",
+            "com.google.android.play.core.install.BIND_UPDATE_SERVICE",
+            "com.google.android.finsky.BIND_IN_APP_REVIEW_SERVICE",
+            "com.google.android.play.core.splitinstall.BIND_SPLIT_INSTALL_SERVICE",
+            "com.google.android.play.core.integrityservice.BIND_INTEGRITY_SERVICE",
+            "com.google.android.play.core.expressintegrityservice.BIND_EXPRESS_INTEGRITY_SERVICE",
+    };
+
+    public static boolean isIdentityBound(Intent intent) {
+        String a = intent == null ? null : intent.getAction();
+        if (a == null) return false;
+        for (String x : IDENTITY_BOUND) if (x.equals(a)) return true;
+        return false;
+    }
 }

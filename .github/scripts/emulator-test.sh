@@ -167,6 +167,30 @@ log "RESULT detection reads filtered with bypass on: $([ "$BYPASS_OK" = 1 ] && e
 log "bypass off again: $(call bypass --arg "$GUEST" --extra on:b:false)"
 
 # ---- 1.4: Add-to-space must never silently do nothing. Two checks, both gating.
+# ---- 1.11: what a normal app does in the background, proved by the guest itself (gating):
+#   a broadcast PendingIntent and a service PendingIntent it sends itself, an AlarmManager alarm (3 s) and a
+#   JobScheduler job (Android 14+ passes a namespace first — the old hook refused every job there).
+PI_OK=0
+for t in $(seq 1 20); do
+  grep -q "MP_ALARM_FIRED_OK" "$OUT/logcat.txt" 2>/dev/null && break
+  sleep 1
+done
+PI_LINES="$(grep -o 'GUEST_PI MP_[A-Z_]*[=A-Za-z0-9 .:,()-]*' "$OUT/logcat.txt" 2>/dev/null | sort | uniq -c | tr '\n' ';')"
+log "INFO guest background probes: $PI_LINES"
+PI_BC=0; PI_SV=0; PI_AL=0; PI_JS=0; PI_JR=0
+grep -q "MP_PI_BCAST_OK fill=yes" "$OUT/logcat.txt" && PI_BC=1
+grep -q "MP_PI_SERVICE_OK" "$OUT/logcat.txt" && PI_SV=1
+grep -q "MP_ALARM_FIRED_OK" "$OUT/logcat.txt" && PI_AL=1
+grep -q "MP_JOB_SCHEDULE=1" "$OUT/logcat.txt" && PI_JS=1
+grep -q "MP_JOB_RUN_OK" "$OUT/logcat.txt" && PI_JR=1
+[ "$PI_BC" = 1 ] && [ "$PI_SV" = 1 ] && [ "$PI_AL" = 1 ] && [ "$PI_JS" = 1 ] && PI_OK=1
+log "RESULT guest broadcast PendingIntent (with fill-in extras) reaches its receiver in the space: $([ "$PI_BC" = 1 ] && echo PASS || echo FAIL)"
+log "RESULT guest service PendingIntent starts its service in the space: $([ "$PI_SV" = 1 ] && echo PASS || echo FAIL)"
+log "RESULT guest AlarmManager alarm fires into the space: $([ "$PI_AL" = 1 ] && echo PASS || echo FAIL)"
+log "RESULT guest JobScheduler.schedule() accepted (RESULT_SUCCESS): $([ "$PI_JS" = 1 ] && echo PASS || echo FAIL)"
+log "INFO guest job ran: $([ "$PI_JR" = 1 ] && echo yes || echo no)"
+grep -P "\t(pending_fire|job_refused|alarm_refused)\t" <(call events --extra lines:i:200) | tail -6 | cut -c1-300 | tee -a "$SUMMARY"
+
 # (a) the REAL button path: drive the app's own UI with uiautomator — tap Add, pick an app, tap the
 #     confirm button — and require the app to end up in the space. This is the path that used to drop
 #     the add when the sheet's coroutine scope was cancelled on dismiss.
@@ -412,6 +436,7 @@ log "RESULT main-thread hang is reported: $([ "$HANG_OK" = 1 ] && echo PASS || e
 # (f) web browsers in the space: Firefox (GeckoView) and Cromite (Chromium). Each must reach activity_resumed and not
 #     crash, then open https://example.com in it. Gating when the APK could be downloaded.
 BROWSERS_OK=1
+PAGES_OK=0
 browser_test() {  # browser_test <package> <tag>
   local B="$1" T="$2"
   if ! adb shell pm path "$B" >/dev/null 2>&1; then log "RESULT browser $T: SKIP (not downloaded)"; return; fi
@@ -441,6 +466,9 @@ browser_test() {  # browser_test <package> <tag>
       sleep 4; continue
     fi
     uitap "$OUT/ui-fre-$T-$k.xml" "Continue" || uitap "$OUT/ui-fre-$T-$k.xml" "Accept & continue" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Get started" || uitap "$OUT/ui-fre-$T-$k.xml" "Start browsing" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Use without an account" || uitap "$OUT/ui-fre-$T-$k.xml" "Stay signed out" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Don't allow" || uitap "$OUT/ui-fre-$T-$k.xml" "Later" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "No thanks" || uitap "$OUT/ui-fre-$T-$k.xml" "Not now" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "Skip" || uitap "$OUT/ui-fre-$T-$k.xml" "Got it" || break
     sleep 4
@@ -450,6 +478,16 @@ browser_test() {  # browser_test <package> <tag>
   sleep 20
   adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
   adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
+  # 1.11: did the page really render? OCR the screenshot (Chromium's web content is not in the a11y tree) and count
+  #       renderer deaths (the device symptom: sandboxed_process0 dying again and again, endless tab spinner).
+  local ocr="" pageok=0
+  if command -v tesseract >/dev/null 2>&1; then
+    local img="$OUT/b2-$T-page.png"
+    if command -v convert >/dev/null 2>&1; then convert "$img" -resize 300% -colorspace Gray "$OUT/ocr-in.png" 2>/dev/null && img="$OUT/ocr-in.png"; fi
+    ocr="$(tesseract "$img" - 2>/dev/null | tr '\n' ' ')"
+    echo "$ocr" > "$OUT/ocr-b-$T.txt"
+    echo "$ocr" | grep -qiE "Example Domain|documentation examples|illustrative examples" && pageok=1
+  fi
   local st2; st2="$(call state --arg "$B")"
   log "state after opening a page $B: $st2"
   call events --extra lines:i:300 | grep -P "\t$B\t" > "$OUT/events-b-$T.txt" || true
@@ -457,6 +495,11 @@ browser_test() {  # browser_test <package> <tag>
   log "INFO $T PendingIntents sent/opened by the engine (first-run completion): $(grep -cP '\tpending_(send|open)\t' "$OUT/events-b-$T.txt")"
   local crashes; crashes=$(grep -cP "\tcrash\t" "$OUT/events-b-$T.txt")
   grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
+  local rdied; rdied=$(grep -P "\tprocess_died\t" "$OUT/events-b-$T.txt" | grep -c "sandboxed_process")
+  log "INFO $T renderer deaths: $rdied; chromium flags: $(grep -cP '\tchromium_flags\t' "$OUT/events-b-$T.txt")"
+  grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null && pageok=1
+  log "RESULT browser $T renders https://example.com (OCR/a11y): $([ "$pageok" = 1 ] && echo PASS || echo FAIL)"
+  [ "$pageok" = 1 ] && PAGES_OK=$((PAGES_OK+1))
   if grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
   case "$st1" in
     *activity_resumed*|*activity_created*)
@@ -468,6 +511,8 @@ browser_test() {  # browser_test <package> <tag>
 }
 browser_test org.mozilla.firefox firefox
 browser_test org.cromite.cromite cromite
+browser_test com.brave.browser brave
+browser_test org.chromium.chrome chromium
 
 # ---- 1.7 checks ---------------------------------------------------------------------------------------------
 # (a) install source: the guest must see the installer the phone recorded for it (Pairip's local installer check
@@ -672,11 +717,96 @@ fi
 log "INFO save to device flow: $SAVE_FLOW"
 adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 
+# ---- 1.11 features, each proved on the emulator ----
+uilong() {  # uilong <dumpfile> <text>: long-press a node
+  COORD=$(python3 .github/scripts/uitap.py "$1" "$2" 2>>"$SUMMARY") || return 1
+  set -- $COORD; adb shell input swipe $1 $2 $1 $2 900
+}
+mkdir -p "$OUT/ui"
+# (a) per-app fake location: the guest must read the coordinates chosen in Mi Parallel
+FAKELOC_OK=0
+log "fakeloc: $(call fakeloc --arg "$GUEST" --extra lat:s:35.6892 --extra lng:s:51.3890)"
+log "relaunch: $(call launch --arg "$GUEST")"
+for t in $(seq 1 20); do
+  L="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep 'GUEST_LOC' | tail -1)"
+  case "$L" in *35.6892,51.3890*) FAKELOC_OK=1; break;; esac
+  sleep 1
+done
+log "guest location: $L"
+log "fakeloc off: $(call fakeloc --arg "$GUEST")"
+log "RESULT per-app fake location reaches the app (Tehran preset 35.6892,51.3890): $([ "$FAKELOC_OK" = 1 ] && echo PASS || echo FAIL)"
+# (b) per-app storage + clear cache (keeps data)
+CACHE_OK=0
+call stop --arg "$GUEST" >/dev/null
+log "plant: $(call plant --arg "$GUEST")"
+log "plantcache: $(call plantcache --arg "$GUEST")"
+ST1="$(call storage --arg "$GUEST")"; log "storage before: $ST1"
+CC="$(call clearcache --arg "$GUEST")"; log "clearcache: $CC"
+ST2="$(call storage --arg "$GUEST")"; log "storage after: $ST2"
+C1=$(echo "$ST1" | grep -o 'cache=[0-9]*' | cut -d= -f2); C2=$(echo "$ST2" | grep -o 'cache=[0-9]*' | cut -d= -f2)
+F2=$(echo "$CC" | grep -o 'files=[0-9]*' | cut -d= -f2)
+if [ "${C1:-0}" -ge 262144 ] && [ "${C2:-1}" = 0 ] && [ "${F2:-0}" -ge 1 ]; then CACHE_OK=1; fi
+log "RESULT storage shows the cache and Clear cache empties it while app data stays: $([ "$CACHE_OK" = 1 ] && echo PASS || echo FAIL)"
+# (c) home layouts: "Spaces as cards" (settings switch) and the default grid, plus the device picker with brand logos.
+#     A phone-sized display for these screenshots (the default AVD screen is 320x640).
+adb shell wm size 720x1520 >/dev/null 2>&1; adb shell wm density 320 >/dev/null 2>&1; sleep 2
+LAYOUT_OK=0
+log "layout: $(call layout --arg cards)"
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 5
+uidump "$OUT/ui/layout-cards.xml"; adb exec-out screencap -p > "$OUT/ui/layout-cards.png" || true
+if grep -q 'text="New space"' "$OUT/ui/layout-cards.xml" 2>/dev/null && grep -qE 'text="[0-9]+ spaces? ·' "$OUT/ui/layout-cards.xml" 2>/dev/null; then LAYOUT_OK=1; fi
+WH="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)"; SW="${WH%x*}"; SH="${WH#*x}"
+[ -n "$SW" ] && { adb shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/4)) 400 >/dev/null 2>&1; sleep 2; adb exec-out screencap -p > "$OUT/ui/layout-cards-2.png" || true; }
+# the settings page with the switch
+uidump "$OUT/ui/nav.xml"
+if uitap "$OUT/ui/nav.xml" "Settings"; then
+  sleep 2; uidump "$OUT/ui/settings-0.xml"
+  if uitap "$OUT/ui/settings-0.xml" "Appearance"; then
+    sleep 2; uidump "$OUT/ui/settings-layout.xml"; adb exec-out screencap -p > "$OUT/ui/settings-layout.png" || true
+    grep -q 'text="Home layout"' "$OUT/ui/settings-layout.xml" || LAYOUT_OK=0
+    # switch back to the grid from the settings card itself
+    uitap "$OUT/ui/settings-layout.xml" "App grid" && sleep 1
+  else LAYOUT_OK=0; fi
+else LAYOUT_OK=0; fi
+log "layout after tapping App grid in settings: $(call layout)"
+case "$(call layout)" in *layout=grid*) ;; *) LAYOUT_OK=0;; esac
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 5
+uidump "$OUT/ui/layout-grid.xml"; adb exec-out screencap -p > "$OUT/ui/layout-grid.png" || true
+log "RESULT home layout 'Spaces as cards' + settings switch back to the grid: $([ "$LAYOUT_OK" = 1 ] && echo PASS || echo FAIL)"
+# device picker: long-press the guest -> Device profile -> brand list with logos
+PICKER_OK=0
+if uilong "$OUT/ui/layout-grid.xml" "MP Guest Test"; then
+  sleep 2; uidump "$OUT/ui/options.xml"; adb exec-out screencap -p > "$OUT/ui/app-options.png" || true
+  for k in 1 2 3; do
+    grep -q 'text="Device profile"' "$OUT/ui/options.xml" && break
+    adb shell input swipe $((SW/2)) $((SH*4/5)) $((SW/2)) $((SH*2/5)) 500 >/dev/null 2>&1; sleep 1; uidump "$OUT/ui/options.xml"
+  done
+  if uitap "$OUT/ui/options.xml" "Device profile"; then
+    sleep 3; uidump "$OUT/ui/picker.xml"; adb exec-out screencap -p > "$OUT/ui/device-picker.png" || true
+    grep -q 'content-desc="Samsung"' "$OUT/ui/picker.xml" && grep -q 'text="Google Pixel"' "$OUT/ui/picker.xml" && PICKER_OK=1
+  fi
+fi
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+log "RESULT device picker shows brands with logos (Samsung logo, Google Pixel): $([ "$PICKER_OK" = 1 ] && echo PASS || echo FAIL)"
+# the app options sheet with the new Storage row (screenshot), then back to the default display
+if uilong "$OUT/ui/layout-grid.xml" "MP Guest Test"; then
+  sleep 2; uidump "$OUT/ui/options2.xml"
+  for k in 1 2 3; do grep -q 'text="Storage"' "$OUT/ui/options2.xml" && break
+    adb shell input swipe $((SW/2)) $((SH*4/5)) $((SW/2)) $((SH*2/5)) 500 >/dev/null 2>&1; sleep 1; uidump "$OUT/ui/options2.xml"; done
+  adb exec-out screencap -p > "$OUT/ui/app-options-storage.png" || true
+  if uitap "$OUT/ui/options2.xml" "Storage"; then sleep 2; adb exec-out screencap -p > "$OUT/ui/storage-dialog.png" || true; fi
+  if uitap "$OUT/ui/options2.xml" "Fake location"; then :; fi
+fi
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell wm size reset >/dev/null 2>&1; adb shell wm density reset >/dev/null 2>&1
+
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -688,4 +818,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$INSTSRC_OK" = 1 ] && [ "$VEND_OK" = 1 ] && [ "$LIC_OK" = 1 ] && [ "$LOCSTAB_OK" = 1 ] \
   && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ] \
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
-  && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ]
+  && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
+  && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ]

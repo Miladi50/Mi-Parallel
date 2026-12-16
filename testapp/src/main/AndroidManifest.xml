@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application android:name=".GuestApp" android:label="MP Guest Test" android:allowBackup="false">
         <!-- 1.6: the launcher entry is an activity-alias, like Chrome (com.google.android.apps.chrome.Main) and
              Firefox (org.mozilla.firefox.App). The disabled alias comes first, like Firefox's alternative icons:
@@ -41,5 +43,10 @@
             </intent-filter>
             <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/mp_authenticator" />
         </service>
+        <!-- 1.11: background probes (PendingIntents, alarm, job) -->
+        <receiver android:name=".PendingProbe$PiReceiver" android:exported="false" />
+        <service android:name=".PendingProbe$PiService" android:exported="false" />
+        <service android:name=".PendingProbe$PiJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

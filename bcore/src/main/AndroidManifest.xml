@@ -504,6 +504,13 @@
                 android:resource="@xml/filepath" />
         </provider>
 
+        <!-- 1.11: guest broadcast/service PendingIntents (alarms, notification actions) land here -->
+        <receiver
+            android:name=".proxy.ProxyPendingReceiver"
+            android:enabled="true"
+            android:exported="false"
+            android:process="@string/black_box_service_name" />
+
         <receiver
             android:name=".proxy.ProxyBroadcastReceiver"
             android:enabled="true"

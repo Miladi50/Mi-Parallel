@@ -204,6 +204,16 @@ public class HookManager {
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 addInjector(new IRoleManagerProxy());
             }
+            // 1.11: services that refuse a guest package under the host uid (see CallerPackageServiceProxy)
+            addCallerPackageProxy("clipboard", "android.content.IClipboard");
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                addCallerPackageProxy("uimode", "android.app.IUiModeManager");
+                addCallerPackageProxy("game", "android.app.IGameManagerService");
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                addCallerPackageProxy("credential", "android.credentials.ICredentialManager");
+                addCallerPackageProxy("grammatical_inflection", "android.app.IGrammaticalInflectionManager");
+            }
             
             if (BuildCompat.isQ()) {
                 addInjector(new IActivityTaskManagerProxy());
@@ -338,5 +348,15 @@ public class HookManager {
         init();
         
         Slog.d(TAG, "Hook reinitialization completed");
+    }
+
+    private void addCallerPackageProxy(String service, String stub) {
+        try {
+            top.niunaijun.blackbox.fake.service.CallerPackageServiceProxy p =
+                    top.niunaijun.blackbox.fake.service.CallerPackageServiceProxy.create(service, stub);
+            if (p != null) addInjector(p);
+        } catch (Throwable t) {
+            Slog.w(TAG, "caller-package proxy " + service + ": " + t);
+        }
     }
 }
