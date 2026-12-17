@@ -98,6 +98,15 @@ class SpaceTestProvider : ContentProvider() {
                     BlackBoxCore.get().startActivity(i, user)
                     out.putString("result", "fre started")
                 }
+                "addacct" -> {
+                    // 1.11.2: the guest starts Settings.ACTION_ADD_ACCOUNT for an account type (Chrome "Add account to device")
+                    val pkg = "com.miladi.mptest.guest"
+                    val i = android.content.Intent().setClassName(pkg, "$pkg.AddAcctActivity")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (arg != null) i.putExtra("type", arg)
+                    BlackBoxCore.get().startActivity(i, user)
+                    out.putString("result", "addacct started type=$arg")
+                }
                 "group" -> {
                     // adb hook: the grid's selection-mode actions. arg = comma separated packages.
                     val pkgs = (arg ?: error("packages missing")).split(',').filter { it.isNotBlank() }

@@ -201,10 +201,13 @@ jobs:
         continue-on-error: true
         run: |
           (sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr imagemagick > /dev/null) || echo "::warning::no OCR"
-          BRAVE_URL=$(curl -s -H "Authorization: token ${{ github.token }}" "https://api.github.com/repos/brave/brave-browser/releases?per_page=30" \
+          BRAVE_URL=$(curl -s -H "Authorization: token ${{ github.token }}" "https://api.github.com/repos/brave/brave-browser/releases?per_page=100" \
             | python3 -c "import json,sys
           for r in json.load(sys.stdin):
               if r['prerelease'] or r['draft']: continue
+              # 1.11.2: Brave publishes Nightly/Beta builds as non-prerelease GitHub releases too (v1.103.50 Nightly =
+              # com.brave.browser_nightly, which the harness skipped as "not downloaded"); take stable ("Release v…") only
+              if not (r.get('name') or '').strip().lower().startswith('release'): continue
               a=[x['browser_download_url'] for x in r['assets'] if x['name']=='BraveMonox64.apk']
               if a: print(a[0]); break" || true)
           echo "Brave: $BRAVE_URL"

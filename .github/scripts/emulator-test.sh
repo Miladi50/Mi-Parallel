@@ -513,7 +513,7 @@ browser_test() {  # browser_test <package> <tag>
   if [ "$samelaunch" = 1 ]; then
     # open the page from the browser's own address bar
     local c=""
-    c="$(python3 .github/scripts/uifind.py "$OUT/ui-after-fre-$T.xml" '(:id/(url_bar|search_box_text|search_box|omnibox_text_field|mozac_browser_toolbar_url_view|mozac_browser_toolbar_edit_url_view|toolbar_wrapper|toolbar_text))' '^(Search or type (web address|URL)|Search or enter address|Search or type URL|Search the web|Search Brave or type a URL|Search or type a URL)$' 2>>"$SUMMARY")" || c=""
+    c="$(python3 .github/scripts/uifind.py "$OUT/ui-after-fre-$T.xml" '(:id/(url_bar|search_box_text|search_box|omnibox_text_field|mozac_browser_toolbar_url_view|mozac_browser_toolbar_edit_url_view|toolbar_wrapper|toolbar_text))|^ADDRESSBAR_URL_BOX$' '^(Search or type (web address|URL)|Search or enter address|Search or type URL|Search the web|Search Brave or type a URL|Search or type a URL)$' 2>>"$SUMMARY")" || c=""
     if [ -n "$c" ]; then
       adb shell input tap $c; sleep 3
       adb shell input text "example.com"; sleep 1
@@ -760,6 +760,40 @@ elif grep -P '\tpending_send\t' "$OUT/events-b-cromite.txt" 2>/dev/null | grep -
 log "RESULT Chromium (Cromite) first-run completion PendingIntent sent and opens the browser's main activity: $([ "$CROMITE_FRE_OK" = 0 ] && echo FAIL || echo "PASS ($CROMITE_FRE_OK)")"
 call stop --arg "$GUEST" >/dev/null
 
+# ---- 1.11.2: "Add account to device". Chromium starts Settings.ACTION_ADD_ACCOUNT when AccountManager can't add the
+#      account itself; the engine used to hand that to the phone, so the PHONE's Settings -> Accounts opened outside the
+#      space (device report 2026-12-18). Now it stays in the space: (a) a type an app in the space authenticates opens
+#      that authenticator's own screen in the space and returns to the guest when it closes; (b) a type nobody in the
+#      space provides shows a message and the guest stays on screen. Never the phone's Settings.
+ADDACCT_OK=1
+for AT in com.miladi.mptest.account com.example.mp.none; do
+  log "== add account ($AT)"
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 3
+  adb logcat -c || true
+  log "addacct: $(call addacct --arg "$AT")"
+  sleep 3
+  adb shell dumpsys activity activities > "$OUT/addacct-$AT-a.txt" 2>&1
+  adb exec-out screencap -p > "$OUT/addacct-$AT-a.png" || true
+  sleep 7
+  adb shell dumpsys activity activities > "$OUT/addacct-$AT-b.txt" 2>&1
+  adb exec-out screencap -p > "$OUT/addacct-$AT-b.png" || true
+  uidump "$OUT/ui-addacct-$AT.xml"
+  AL="$(adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep -E 'GUEST_(ADDACCT|ACCT_LOGIN)' | sed 's/.*GUEST_/GUEST_/' | tr '\n' '|')"
+  AE="$(call events --extra lines:i:80 | grep -P '\taccount_(route|bind_failed|timeout)\t' | tail -4 | cut -f5,8 | tr '\n' '|' | cut -c1-500)"
+  FR_A="$(grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/addacct-$AT-a.txt" | grep -oE '[a-z.]+/[^ ]+' | head -1)"
+  FR_B="$(grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/addacct-$AT-b.txt" | grep -oE '[a-z.]+/[^ ]+' | head -1)"
+  log "INFO add account $AT: guest=[$AL] events=[$AE] front@3s=[$FR_A] front@10s=[$FR_B]"
+  ok=1
+  case "$FR_A$FR_B" in *com.android.settings*|*Settings*) ok=0;; esac
+  grep -q 'MP_ADDACCT_SCREEN' "$OUT/ui-addacct-$AT.xml" 2>/dev/null || ok=0
+  echo "$AE" | grep -q 'kept in the space' || ok=0
+  if [ "$AT" = com.miladi.mptest.account ]; then echo "$AL" | grep -q 'ACCT_LOGIN shown' || ok=0; fi
+  log "RESULT add-account settings for $AT stay in the space and return to the app: $([ "$ok" = 1 ] && echo PASS || echo FAIL)"
+  [ "$ok" = 1 ] || ADDACCT_OK=0
+  call stop --arg "$GUEST" >/dev/null
+done
+
 # ---- 1.10: "Reset space to factory": every app in space N keeps its install but loses its data and accounts;
 #      the same app in another space is untouched.
 SRESET_OK=0
@@ -935,7 +969,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] addacct=$ADDACCT_OK brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -949,4 +983,4 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
   && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
   && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ] \
-  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ]
+  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ] && [ "$ADDACCT_OK" = 1 ]

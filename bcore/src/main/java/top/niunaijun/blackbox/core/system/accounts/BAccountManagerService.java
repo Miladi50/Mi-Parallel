@@ -1597,7 +1597,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
             if (!bindToAuthenticator(mAccountType)) {
                 Log.d(TAG, "bind attempt failed for " + toDebugString());
                 top.niunaijun.blackbox.utils.SpaceLog.w("account_bind_failed", null, mAccounts.userId,
-                        "no authenticator for account type " + mAccountType + " could be bound in this space", null);
+                        "no authenticator for account type " + mAccountType + " could be bound in this space: " + mBindFail, null);
                 onError(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "bind failure");
                 return;
             }
@@ -1800,8 +1800,12 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         }
 
         
+        /** 1.11.2: why the last bind failed, for the account_bind_failed event. */
+        String mBindFail = "";
+
         private boolean bindToAuthenticator(String authenticatorType) {
             AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(authenticatorType);
+            mBindFail = authenticatorInfo == null ? "no app in this space registers it" : "";
             if (authenticatorInfo == null) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {
                     Log.v(TAG, "there is no authenticator for " + authenticatorType
@@ -1836,7 +1840,11 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
                 bound = mContext.bindService(intent, this, flags);
             } catch (Throwable t) {
                 Log.w(TAG, "bindService to " + componentName + " threw", t);
+                mBindFail = "bind to " + componentName.flattenToShortString() + " threw " + t;
                 bound = false;
+            }
+            if (!bound && mBindFail.isEmpty()) {
+                mBindFail = "bind to " + componentName.flattenToShortString() + " refused (app not running / crash-looping in the space)";
             }
             if (!bound) {
                 if (Log.isLoggable(TAG, Log.VERBOSE)) {

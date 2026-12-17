@@ -37,6 +37,9 @@
         <activity android:name=".FreHostActivity" android:exported="true" />
         <activity android:name=".FreActivity" android:exported="false" />
         <activity android:name=".FreDoneActivity" android:exported="false" />
+        <!-- 1.11.2: Chrome-style "Add account to device" (Settings.ACTION_ADD_ACCOUNT) and the authenticator's screen -->
+        <activity android:name=".AddAcctActivity" android:exported="true" />
+        <activity android:name=".AcctLoginActivity" android:exported="false" />
         <service android:name=".MpAuthService" android:exported="true">
             <intent-filter>
                 <action android:name="android.accounts.AccountAuthenticator" />

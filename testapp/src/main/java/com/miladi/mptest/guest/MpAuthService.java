@@ -17,9 +17,15 @@ public class MpAuthService extends Service {
     public IBinder onBind(Intent intent) { return new Auth(this).getIBinder(); }
 
     static class Auth extends AbstractAccountAuthenticator {
-        Auth(Context c) { super(c); }
+        final Context ctx;
+        Auth(Context c) { super(c); ctx = c; }
         @Override public Bundle editProperties(AccountAuthenticatorResponse r, String t) { return null; }
-        @Override public Bundle addAccount(AccountAuthenticatorResponse r, String t, String tt, String[] f, Bundle o) { return null; }
+        // 1.11.2: like Google's authenticator, "add account" answers with its own sign-in screen (KEY_INTENT)
+        @Override public Bundle addAccount(AccountAuthenticatorResponse r, String t, String tt, String[] f, Bundle o) {
+            Bundle b = new Bundle();
+            b.putParcelable(android.accounts.AccountManager.KEY_INTENT, new Intent(ctx, AcctLoginActivity.class));
+            return b;
+        }
         @Override public Bundle confirmCredentials(AccountAuthenticatorResponse r, Account a, Bundle o) { return null; }
         @Override public Bundle getAuthToken(AccountAuthenticatorResponse r, Account a, String t, Bundle o) { return null; }
         @Override public String getAuthTokenLabel(String t) { return "MP"; }
