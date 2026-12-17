@@ -437,11 +437,12 @@ log "RESULT main-thread hang is reported: $([ "$HANG_OK" = 1 ] && echo PASS || e
 #     crash, then open https://example.com in it. Gating when the APK could be downloaded.
 BROWSERS_OK=1
 PAGES_OK=0
+PAGES_GATE_FAIL=""
 browser_test() {  # browser_test <package> <tag>
   local B="$1" T="$2"
   if ! adb shell pm path "$B" >/dev/null 2>&1; then log "RESULT browser $T: SKIP (not downloaded)"; return; fi
   log "== browser $T ($B)"
-  local T0; T0="$(adb shell date '+%Y-%m-%d %H:%M:%S' | tr -d '\r')"
+  local T0; T0="$(adb shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')"
   log "add $B: $(call add --arg "$B")"
   log "install state $B: $(call state --arg "$B" --extra channel:s:install)"
   adb logcat -c || true
@@ -515,6 +516,8 @@ browser_test() {  # browser_test <package> <tag>
   log "RESULT browser $T renders https://example.com (OCR/a11y): $([ "$pageok" = 1 ] && echo PASS || echo FAIL)"
   [ "$pageok" = 1 ] && PAGES_OK=$((PAGES_OK+1))
   LAST_PAGE_OK=$pageok; LAST_RDIED=$rdied
+  # 1.11.1: the page itself is gating for the four browsers on first launch and for Brave's relaunch
+  case "$T" in firefox|cromite|brave|chromium|brave-relaunch) [ "$pageok" = 1 ] || PAGES_GATE_FAIL="$PAGES_GATE_FAIL $T";; esac
   if grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
   case "$st1" in
     *activity_resumed*|*activity_created*)
@@ -866,7 +869,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -879,4 +882,5 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$ISO_CHURN_OK" = 1 ] && [ "$UI_LABEL_OK" = 1 ] \
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
   && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
-  && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ]
+  && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ] \
+  && [ -z "$PAGES_GATE_FAIL" ]

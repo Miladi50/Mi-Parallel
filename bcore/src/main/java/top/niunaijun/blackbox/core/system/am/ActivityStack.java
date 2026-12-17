@@ -156,7 +156,26 @@ public class ActivityStack {
         if (taskRecord == null || taskRecord.needNewTask()) {
             return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
         }
-        
+        // 1.11.1: a task whose app process is gone (stopped, killed in the background) is still in recents and was
+        // reused: the new activity was started through the dead process's thread/token and never appeared, while the
+        // system restored the task's old screen (outside start of a stopped guest's other activity: first-run screen,
+        // a link, a notification). Only a plain relaunch of the same root intent keeps the system's restore.
+        ActivityRecord liveTop = taskRecord.getTopActivityRecord();
+        boolean sameRoot = !(clearTop || singleTop || clearTask)
+                && ComponentUtils.intentFilterEquals(taskRecord.rootIntent, intent)
+                && taskRecord.rootIntent.getFlags() == intent.getFlags();
+        if (!sameRoot && (liveTop == null || !processAlive(liveTop))) {
+            synchronized (taskRecord.activities) {
+                for (ActivityRecord a : taskRecord.activities) a.finished = true;
+            }
+            try {
+                SpaceLog.i("activity_reuse", activityInfo.packageName, userId, activityInfo.name + " -> task " + taskRecord.id
+                        + " belongs to a dead process; new task");
+            } catch (Throwable ignored) {
+            }
+            return startActivityInNewTaskLocked(userId, intent, activityInfo, resultTo, launchModeFlags);
+        }
+
         mAms.moveTaskToFront(taskRecord.id, 0);
 
         boolean notStartToFront = false;
@@ -276,6 +295,16 @@ public class ActivityStack {
                 ? topActivityRecord.component.getShortClassName() : "?"));
         return startActivityInSourceTask(intent,
                 resolvedType, resultTo, resultWho, requestCode, flags, options, userId, topActivityRecord, activityInfo, launchModeFlags);
+    }
+
+    private static boolean processAlive(ActivityRecord r) {
+        try {
+            return r.processRecord != null && r.processRecord.appThread != null
+                    && r.processRecord.appThread.asBinder().isBinderAlive()
+                    && (r.processRecord.bActivityThread == null || r.processRecord.bActivityThread.asBinder().isBinderAlive());
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private void deliverNewIntentLocked(ActivityRecord activityRecord, Intent intent) {

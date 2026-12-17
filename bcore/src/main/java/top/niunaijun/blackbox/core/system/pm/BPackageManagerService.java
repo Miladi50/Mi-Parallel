@@ -233,6 +233,18 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 
                 ResolveInfo r0 = query.get(0);
                 ResolveInfo r1 = query.get(1);
+                // 1.11.1: the same activity twice (a filter registered by two copies of the package) is one answer
+                if (r0.activityInfo != null && r1.activityInfo != null
+                        && r0.activityInfo.packageName.equals(r1.activityInfo.packageName)
+                        && r0.activityInfo.name.equals(r1.activityInfo.name)) {
+                    boolean allSame = true;
+                    for (int k = 2; k < N && allSame; k++) {
+                        ResolveInfo rk = query.get(k);
+                        allSame = rk.activityInfo != null && r0.activityInfo.name.equals(rk.activityInfo.name)
+                                && r0.activityInfo.packageName.equals(rk.activityInfo.packageName);
+                    }
+                    if (allSame) return r0;
+                }
                 
                 
                 if (r0.priority != r1.priority
@@ -747,6 +759,14 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             if (option.isFlag(InstallOption.FLAG_SYSTEM)) {
                 aPackage.applicationInfo = BlackBoxCore.getPackageManager().getPackageInfo(aPackage.packageName, 0).applicationInfo;
             }
+            // 1.11.1: the components of the copy already in the space (re-add / update). They were never taken out of
+            // the resolver, so every intent filter existed twice and an implicit intent for the app (a link, a share)
+            // matched two equal candidates -> resolveActivity returned null -> nothing opened.
+            BPackage replacedPkg = null;
+            synchronized (mPackages) {
+                BPackageSettings prev = mPackages.get(aPackage.packageName);
+                if (prev != null) replacedPkg = prev.pkg;
+            }
             BPackageSettings bPackageSettings = mSettings.getPackageLPw(aPackage.packageName, aPackage, option);
 
             
@@ -766,6 +786,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             }
             ClusterParse.setMarker(aPackage.packageName, clustered[0]);
             PackageManagerCompat.invalidate(aPackage.packageName);
+            if (replacedPkg != null && replacedPkg != bPackageSettings.pkg) mComponentResolver.removeAllComponents(replacedPkg);
             mComponentResolver.removeAllComponents(bPackageSettings.pkg);
             mComponentResolver.addAllComponents(bPackageSettings.pkg);
             mSettings.scanPackage(aPackage.packageName);
