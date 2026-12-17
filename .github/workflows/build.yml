@@ -209,7 +209,11 @@ jobs:
               if a: print(a[0]); break" || true)
           echo "Brave: $BRAVE_URL"
           [ -n "$BRAVE_URL" ] && curl -sfL --max-time 900 -o emu-apks/brave.apk "$BRAVE_URL" || echo "::warning::could not download Brave"
-          REV=$(curl -s https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/LAST_CHANGE || true)
+          # 1.11.1: pinned trunk revision. LAST_CHANGE moves several times an hour, so two runs of the same commit tested
+          #         different Chromium builds; the gate needs the same browser every run. Bump deliberately.
+          REV=1775543
+          curl -sfI "https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/$REV/chrome-android-desktop.zip" > /dev/null \
+            || REV=$(curl -s https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/LAST_CHANGE || true)
           echo "Chromium snapshot: $REV"
           if [ -n "$REV" ]; then
             curl -sfL --max-time 900 -o /tmp/chromium.zip "https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/$REV/chrome-android-desktop.zip" \
