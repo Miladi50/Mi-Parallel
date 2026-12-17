@@ -25,6 +25,8 @@ public class LauncherActivity extends Activity {
     public static final String KEY_PKG = "launch_pkg";
     public static final String KEY_USER_ID = "launch_user_id";
     private boolean isRunning = false;
+    private String mPkg;
+    private int mUser;
 
     public static void launch(Intent intent, int userId) {
         try {
@@ -68,6 +70,8 @@ public class LauncherActivity extends Activity {
             }
 
             Slog.d(TAG, "LauncherActivity.onCreate() for package: " + packageName + ", userId: " + userId);
+            mPkg = packageName;
+            mUser = userId;
 
             
             PackageInfo packageInfo = getPackageInfoWithFallback(packageName, userId);
@@ -185,9 +189,16 @@ public class LauncherActivity extends Activity {
                 Thread.sleep(100);
                 
                 
-                BlackBoxCore.getBActivityManager().startActivity(launchIntent, userId);
+                final int reuseTask = BlackBoxCore.getBActivityManager().startActivity(launchIntent, userId);
                 
-                Slog.d(TAG, "App launch initiated successfully");
+                Slog.d(TAG, "App launch initiated successfully (existing task " + reuseTask + ")");
+                if (reuseTask > 0) {
+                    // 1.11.1: the app was already running and the start went into its existing task. The engine
+                    // process asked the system to bring that task to front from the background, which the system may
+                    // ignore — this screen then stayed on top forever (Brave/Chrome opened again from Mi Parallel or
+                    // by a link: endless splash). Bring the task to front from here, the foreground activity.
+                    runOnUiThread(() -> getWindow().getDecorView().postDelayed(() -> bringTaskToFront(reuseTask), 400));
+                }
             } catch (Exception e) {
                 Slog.e(TAG, "Error launching app", e);
                 
@@ -202,6 +213,38 @@ public class LauncherActivity extends Activity {
                 });
             }
         }, "AppLaunchThread").start();
+    }
+
+    private void bringTaskToFront(int taskId) {
+        if (isRunning || isFinishing()) return; // already covered by the app
+        boolean moved = false;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            for (android.app.ActivityManager.AppTask t : am.getAppTasks()) {
+                try {
+                    android.app.ActivityManager.RecentTaskInfo info = t.getTaskInfo();
+                    int id = android.os.Build.VERSION.SDK_INT >= 29 ? info.taskId : info.persistentId;
+                    if (id == taskId) {
+                        t.moveToFront();
+                        moved = true;
+                        break;
+                    }
+                } catch (Throwable ignored) {
+                    // a task that went away while we looked
+                }
+            }
+            if (!moved) {
+                am.moveTaskToFront(taskId, 0);
+                moved = true;
+            }
+        } catch (Throwable e) {
+            Slog.w(TAG, "could not bring task " + taskId + " to front: " + e);
+        }
+        top.niunaijun.blackbox.utils.SpaceLog.i("task_front", mPkg, mUser, "launcher brought task " + taskId + " to front: " + moved);
+        // never leave the splash on screen: if the task still did not come up, step aside
+        getWindow().getDecorView().postDelayed(() -> {
+            if (!isRunning && !isFinishing()) finish();
+        }, 3000);
     }
 
     @Override

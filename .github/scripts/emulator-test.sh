@@ -428,7 +428,7 @@ HANG_OK=0
 log "== hang watchdog"
 log "hang: $(call hang --extra ms:i:6000)"
 sleep 10
-HEV="$(call events --extra lines:i:40)"
+HEV="$(call events --extra lines:i:300)"   # a hang event carries ~25-80 stack lines
 echo "$HEV" | grep -E $'\thang(_end)?\t' | tail -3 | cut -c1-300 | tee -a "$SUMMARY"
 if echo "$HEV" | grep -q $'\thang\t' && echo "$HEV" | grep -q $'\thang_end\t'; then HANG_OK=1; fi
 log "RESULT main-thread hang is reported: $([ "$HANG_OK" = 1 ] && echo PASS || echo FAIL)"
@@ -441,6 +441,7 @@ browser_test() {  # browser_test <package> <tag>
   local B="$1" T="$2"
   if ! adb shell pm path "$B" >/dev/null 2>&1; then log "RESULT browser $T: SKIP (not downloaded)"; return; fi
   log "== browser $T ($B)"
+  local T0; T0="$(adb shell date '+%Y-%m-%d %H:%M:%S' | tr -d '\r')"
   log "add $B: $(call add --arg "$B")"
   log "install state $B: $(call state --arg "$B" --extra channel:s:install)"
   adb logcat -c || true
@@ -498,18 +499,22 @@ browser_test() {  # browser_test <package> <tag>
     echo "$ocr" > "$OUT/ocr-b-$T.txt"
     echo "$ocr" | grep -qiE "Example Domain|documentation examples|illustrative examples" && pageok=1
   fi
+  # the page's own text only: the address bar always shows "example.com", also over Chromium's "Aw, Snap!" page
+  grep -q "Example Domain" "$OUT/ui-b-$T.xml" 2>/dev/null && pageok=1
+  echo "$ocr" | grep -qiE "Aw, Snap|Something went wrong while displaying" && pageok=0
   local st2; st2="$(call state --arg "$B")"
   log "state after opening a page $B: $st2"
-  call events --extra lines:i:300 | grep -P "\t$B\t" > "$OUT/events-b-$T.txt" || true
+  # only this run's events (a relaunch must not count the first launch's renderer deaths)
+  call events --extra lines:i:400 | grep -P "\t$B\t" | awk -v t0="$T0" 'substr($0,1,19) >= t0' > "$OUT/events-b-$T.txt" || true
   log "child processes of $B: $(grep -c process_start "$OUT/events-b-$T.txt") started: $(grep process_start "$OUT/events-b-$T.txt" | grep -oE "$B(:[A-Za-z0-9_]+)?" | sort -u | tr '\n' ' ')"
   log "INFO $T PendingIntents sent/opened by the engine (first-run completion): $(grep -cP '\tpending_(send|open)\t' "$OUT/events-b-$T.txt")"
   local crashes; crashes=$(grep -cP "\tcrash\t" "$OUT/events-b-$T.txt")
   grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
   local rdied; rdied=$(grep -P "\tprocess_died\t" "$OUT/events-b-$T.txt" | grep -c "sandboxed_process")
   log "INFO $T renderer deaths: $rdied; chromium flags: $(grep -cP '\tchromium_flags\t' "$OUT/events-b-$T.txt")"
-  grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null && pageok=1
   log "RESULT browser $T renders https://example.com (OCR/a11y): $([ "$pageok" = 1 ] && echo PASS || echo FAIL)"
   [ "$pageok" = 1 ] && PAGES_OK=$((PAGES_OK+1))
+  LAST_PAGE_OK=$pageok; LAST_RDIED=$rdied
   if grep -qE "Example Domain|example\.com" "$OUT/ui-b-$T.xml" 2>/dev/null; then log "INFO $T rendered https://example.com (text visible): YES"; else log "INFO $T rendered https://example.com (text visible): not in the accessibility tree"; fi
   case "$st1" in
     *activity_resumed*|*activity_created*)
@@ -522,12 +527,23 @@ browser_test() {  # browser_test <package> <tag>
 browser_test org.mozilla.firefox firefox
 browser_test org.cromite.cromite cromite
 browser_test com.brave.browser brave
+# 1.11.1: Brave a second time (the user's case: the first launch works, the relaunch stayed on the splash while its
+#         renderer was restarted again and again). Same steps as a first launch; only this run's events are counted.
+BRAVE_RELAUNCH_OK=skip; BRAVE_RELAUNCH_DEATHS=-
+if adb shell pm path com.brave.browser >/dev/null 2>&1; then
+  browser_test com.brave.browser brave-relaunch
+  BRAVE_RELAUNCH_OK=$LAST_PAGE_OK; BRAVE_RELAUNCH_DEATHS=$LAST_RDIED
+  log "RESULT browser brave relaunch renders the page (renderer deaths $BRAVE_RELAUNCH_DEATHS): $([ "$BRAVE_RELAUNCH_OK" = 1 ] && echo PASS || echo FAIL)"
+fi
 # 1.11 diagnostics (informational, never gating): Brave restarts its renderer (sandboxed_process0) many times before
 # one stays. Run it once more with verbose Chromium logging for the child-process code (logcat), and when its page did
 # not render, once in single-process mode (no renderer process).
 if adb shell pm path com.brave.browser >/dev/null 2>&1; then
   SAVED_BROWSERS_OK=$BROWSERS_OK; SAVED_PAGES_OK=$PAGES_OK
   BRAVE_FAILED=0; grep -q "RESULT browser brave renders.*PASS" "$SUMMARY" || BRAVE_FAILED=1
+  [ "$BRAVE_RELAUNCH_OK" = 1 ] || BRAVE_FAILED=1
+fi
+if adb shell pm path com.brave.browser >/dev/null 2>&1 && [ "${BRAVE_FAILED:-0}" = 1 ]; then
   log "chromeflags: $(call chromeflags --arg "'--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2,spare_render_process_host_manager_impl=2'" --extra pkg:s:com.brave.browser)"
   browser_test com.brave.browser brave-verbose
   grep -E "chromium|cr_ChildProcess|cr_ChildProcessConn|ChildConnAllocator" "$OUT/logcat.txt" | grep -iE "child|render|spare|connection|launch" | tail -300 > "$OUT/brave-verbose-child.txt" || true
@@ -539,6 +555,20 @@ if adb shell pm path com.brave.browser >/dev/null 2>&1; then
   BROWSERS_OK=$SAVED_BROWSERS_OK; PAGES_OK=$SAVED_PAGES_OK
 fi
 browser_test org.chromium.chrome chromium
+# 1.11.1 (informational): does a page still render with Chromium's renderer sandbox ON (no --no-sandbox)? If yes on
+# every API, the --no-sandbox substitution can go. Results here never change the gate.
+SB_SAVED_BROWSERS_OK=$BROWSERS_OK; SB_SAVED_PAGES_OK=$PAGES_OK
+log "chromeflags: $(call chromeflags --arg "mp-keep-sandbox" --extra pkg:s:com.brave.browser)"
+call stop --arg org.chromium.chrome >/dev/null
+for SBB in "com.brave.browser brave-sandbox" "org.chromium.chrome chromium-sandbox"; do
+  read -r SBP SBT <<< "$SBB"
+  if adb shell pm path "$SBP" >/dev/null 2>&1; then
+    browser_test "$SBP" "$SBT"
+    log "INFO sandbox-on $SBT page=$LAST_PAGE_OK renderer deaths=$LAST_RDIED"
+  fi
+done
+log "chromeflags cleared: $(call chromeflags --extra pkg:s:com.brave.browser)"
+BROWSERS_OK=$SB_SAVED_BROWSERS_OK; PAGES_OK=$SB_SAVED_PAGES_OK
 
 # ---- 1.7 checks ---------------------------------------------------------------------------------------------
 # (a) install source: the guest must see the installer the phone recorded for it (Pairip's local installer check

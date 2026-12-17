@@ -54,7 +54,13 @@ public final class ChromiumFlags {
             }
         } catch (Throwable ignored) {
         }
-        return FLAGS + (extra.isEmpty() ? "" : " " + extra) + "\n";
+        // adb-only test switch (CI): "mp-keep-sandbox" in the extra file keeps Chromium's renderer sandbox on
+        String base = FLAGS;
+        if (extra.contains("mp-keep-sandbox")) {
+            base = "_";
+            extra = extra.replace("mp-keep-sandbox", "").trim();
+        }
+        return base + (extra.isEmpty() ? "" : " " + extra) + "\n";
     }
     private static final String[] FILES = {"chrome-command-line"};
 

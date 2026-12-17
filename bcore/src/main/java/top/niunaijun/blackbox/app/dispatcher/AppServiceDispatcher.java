@@ -255,7 +255,9 @@ public class AppServiceDispatcher {
             cfg = top.niunaijun.blackbox.app.BActivityThread.getAppConfig();
         }
         if (cfg != null && si.packageName.equals(cfg.packageName)
-                && (si.processName == null || cfg.processName == null || si.processName.equals(cfg.processName))) {
+                && (si.processName == null || cfg.processName == null || si.processName.equals(cfg.processName)
+                    // 1.11.1: an isolated-service instance runs in its own process, named process:service:instance
+                    || cfg.processName.startsWith(si.processName + ":" + si.name + ":"))) {
             return true;
         }
         try {

@@ -381,6 +381,14 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     }
 
     public static Object BindServiceCommon(Object who, Method method, Object[] args, int callingPackageIndex, int instanceNameIndex) throws Throwable {
+        String inst = instanceNameIndex >= 0 && instanceNameIndex < args.length && args[instanceNameIndex] instanceof String
+                ? (String) args[instanceNameIndex] : null;
+        return BindServiceCommon(who, method, args, callingPackageIndex, instanceNameIndex, inst);
+    }
+
+    /** @param instanceName the bind's instance name (bindIsolatedService / bindServiceInstance), null when none. */
+    public static Object BindServiceCommon(Object who, Method method, Object[] args, int callingPackageIndex, int instanceNameIndex,
+                                           String instanceName) throws Throwable {
         try {
             Intent intent = (Intent) args[2];
             String resolvedType = (String) args[3];
@@ -448,12 +456,11 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 // the intent identifier (part of intent identity, invisible to the service), which gives it its own
                 // process and its own service record.
                 Intent engineIntent = intent;
-                if (resolveInfo != null && android.os.Build.VERSION.SDK_INT >= 29
-                        && instanceNameIndex >= 0 && instanceNameIndex < args.length && args[instanceNameIndex] instanceof String) {
+                if (resolveInfo != null && android.os.Build.VERSION.SDK_INT >= 29 && instanceName != null) {
                     engineIntent = new Intent(intent);
                     String id = intent.getIdentifier();
                     engineIntent.setIdentifier(top.niunaijun.blackbox.core.system.am.ActiveServices.INSTANCE_PREFIX
-                            + args[instanceNameIndex] + (id != null ? "|" + id : ""));
+                            + instanceName + (id != null ? "|" + id : ""));
                 }
                 Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(engineIntent,
                         connection == null ? null : connection.asBinder(),
@@ -578,9 +585,11 @@ public class IActivityManagerProxy extends ClassInvocationStub {
     public static class BindIsolatedService extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
+            // (caller, token, service, resolvedType, connection, flags, instanceName, callingPackage, userId), API 29-32.
+            // 1.11.1: the instance name still reaches the engine (own process per instance), never the system.
+            String inst = args.length > 6 && args[6] instanceof String ? (String) args[6] : null;
             args[6] = null;
-            return BindServiceCommon(who,method,args,7);
+            return BindServiceCommon(who, method, args, 7, -1, inst);
         }
 
         @Override

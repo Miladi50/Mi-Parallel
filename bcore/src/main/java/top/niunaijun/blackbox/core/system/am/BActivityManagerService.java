@@ -344,10 +344,16 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
     }
 
     @Override
-    public void startActivity(Intent intent, int userId) {
+    public int startActivity(Intent intent, int userId) {
+        // 1.11.1: returns the system task id of the guest task this start went into WITHOUT showing a new activity
+        // (task brought to front / onNewIntent), or -1. The caller (LauncherActivity, in the foreground) then brings
+        // that task to front itself: the engine process is in the background and its moveTaskToFront can be ignored.
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mStack) {
+            ActivityStack.sReuseTask.set(-1);
             userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, -1, null);
+            Integer t = ActivityStack.sReuseTask.get();
+            return t == null ? -1 : t;
         }
     }
 

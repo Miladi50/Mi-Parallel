@@ -52,6 +52,20 @@ public class ActivityStack {
     private final ActivityManager mAms;
     private final Map<Integer, TaskRecord> mTasks = new LinkedHashMap<>();
     private final Set<ActivityRecord> mLaunchingActivities = new HashSet<>();
+    /**
+     * 1.11.1: set by startActivityLocked to the system task id when the start went into an existing guest task
+     * (brought to front, onNewIntent, or a new activity on top of it); -1 when a new task was created. Read by
+     * BActivityManagerService.startActivity for LauncherActivity, which brings the task to front from the foreground.
+     */
+    public static final ThreadLocal<Integer> sReuseTask = new ThreadLocal<>();
+
+    private static void reuse(TaskRecord task, ActivityInfo info, int userId, String how) {
+        sReuseTask.set(task.id);
+        try {
+            SpaceLog.i("activity_reuse", info.packageName, userId, info.name + " -> existing task " + task.id + ": " + how);
+        } catch (Throwable ignored) {
+        }
+    }
 
     public static final int LAUNCH_TIME_OUT = 0;
     private final Handler mHandler = new Handler(Looper.getMainLooper()) {
@@ -154,8 +168,10 @@ public class ActivityStack {
                 && ComponentUtils.intentFilterEquals(taskRecord.rootIntent, intent)
                 && taskRecord.rootIntent.getFlags() == intent.getFlags();
 
-        if (startTaskToFront)
+        if (startTaskToFront) {
+            reuse(taskRecord, activityInfo, userId, "same root intent, task to front");
             return 0;
+        }
 
         ActivityRecord topActivityRecord = taskRecord.getTopActivityRecord();
         ActivityRecord targetActivityRecord = findActivityRecordByComponentName(userId, ComponentUtils.toComponentName(activityInfo));
@@ -237,10 +253,11 @@ public class ActivityStack {
         
 
         if (newIntentRecord != null) {
-            
+            reuse(taskRecord, activityInfo, userId, "onNewIntent to " + newIntentRecord.component.getShortClassName());
             deliverNewIntentLocked(newIntentRecord, intent);
             return 0;
         } else if (ignore) {
+            reuse(taskRecord, activityInfo, userId, "already launching, ignored");
             return 0;
         }
 
@@ -255,6 +272,8 @@ public class ActivityStack {
                 resultTo = top.token;
             }
         }
+        reuse(taskRecord, activityInfo, userId, "new activity on top of " + (topActivityRecord != null && topActivityRecord.component != null
+                ? topActivityRecord.component.getShortClassName() : "?"));
         return startActivityInSourceTask(intent,
                 resolvedType, resultTo, resultWho, requestCode, flags, options, userId, topActivityRecord, activityInfo, launchModeFlags);
     }
