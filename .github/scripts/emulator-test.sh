@@ -479,6 +479,15 @@ browser_test() {  # browser_test <package> <tag>
   sleep 20
   adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
   adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
+  # a prompt over the page (Chrome's notification-permission sheet, Brave's tips): dismiss it like a user, look again
+  for k in 1 2; do
+    if uitap "$OUT/ui-b-$T.xml" "No thanks" || uitap "$OUT/ui-b-$T.xml" "Not now" || uitap "$OUT/ui-b-$T.xml" "Maybe later" \
+       || uitap "$OUT/ui-b-$T.xml" "Don't allow" || uitap "$OUT/ui-b-$T.xml" "Got it"; then
+      sleep 6
+      adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
+      adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
+    else break; fi
+  done
   # 1.11: did the page really render? OCR the screenshot (Chromium's web content is not in the a11y tree) and count
   #       renderer deaths (the device symptom: sandboxed_process0 dying again and again, endless tab spinner).
   local ocr="" pageok=0
@@ -513,14 +522,19 @@ browser_test() {  # browser_test <package> <tag>
 browser_test org.mozilla.firefox firefox
 browser_test org.cromite.cromite cromite
 browser_test com.brave.browser brave
-# 1.11 diagnostics (informational, never gating): when Brave's page did not render, run it again with verbose
-# Chromium logging for the renderer/child-process code, then once in single-process mode (no renderer process).
-if adb shell pm path com.brave.browser >/dev/null 2>&1 && ! grep -q "RESULT browser brave renders.*PASS" "$SUMMARY"; then
+# 1.11 diagnostics (informational, never gating): Brave restarts its renderer (sandboxed_process0) many times before
+# one stays. Run it once more with verbose Chromium logging for the child-process code (logcat), and when its page did
+# not render, once in single-process mode (no renderer process).
+if adb shell pm path com.brave.browser >/dev/null 2>&1; then
   SAVED_BROWSERS_OK=$BROWSERS_OK; SAVED_PAGES_OK=$PAGES_OK
-  log "chromeflags: $(call chromeflags --arg '--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2' --extra pkg:s:com.brave.browser)"
+  BRAVE_FAILED=0; grep -q "RESULT browser brave renders.*PASS" "$SUMMARY" || BRAVE_FAILED=1
+  log "chromeflags: $(call chromeflags --arg '--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2,spare_render_process_host_manager_impl=2' --extra pkg:s:com.brave.browser)"
   browser_test com.brave.browser brave-verbose
-  log "chromeflags: $(call chromeflags --arg '--single-process' --extra pkg:s:com.brave.browser)"
-  browser_test com.brave.browser brave-single
+  grep -E "chromium|cr_ChildProcess|cr_ChildProcessConn|ChildConnAllocator" "$OUT/logcat.txt" | grep -iE "child|render|spare|connection|launch" | tail -300 > "$OUT/brave-verbose-child.txt" || true
+  if [ "$BRAVE_FAILED" = 1 ]; then
+    log "chromeflags: $(call chromeflags --arg '--single-process' --extra pkg:s:com.brave.browser)"
+    browser_test com.brave.browser brave-single
+  fi
   log "chromeflags cleared: $(call chromeflags --extra pkg:s:com.brave.browser)"
   BROWSERS_OK=$SAVED_BROWSERS_OK; PAGES_OK=$SAVED_PAGES_OK
 fi
