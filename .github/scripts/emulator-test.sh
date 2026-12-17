@@ -794,6 +794,38 @@ for AT in com.miladi.mptest.account com.example.mp.none; do
   call stop --arg "$GUEST" >/dev/null
 done
 
+# ---- 1.11.2: Google Play services ON in the space (the user's setup). (a) it must not crash-loop: Play services
+#      sends broadcasts to UserHandle.ALL, which the system refused for Mi Parallel ("asks to run as user -1") and
+#      Play services died every ~5 s on the phone; (b) Chrome's "Add account to device" for "com.google" then stays in
+#      the space (Google's own sign-in screen when Play services is up, else a message) - never the phone's Settings.
+GMSIN_OK=1
+GI="$(call gms --arg on)"; log "Google services on in space 1: $GI"
+case "$GI" in *SKIP*) log "RESULT Google services in the space do not crash-loop: SKIP";;
+*)
+  T1="$(adb shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')"
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 3
+  adb logcat -c || true
+  log "addacct com.google: $(call addacct --arg com.google)"
+  sleep 12
+  adb shell dumpsys activity activities > "$OUT/addacct-google.txt" 2>&1
+  adb exec-out screencap -p > "$OUT/addacct-google.png" || true
+  uidump "$OUT/ui-addacct-google.xml"
+  sleep 30
+  GEV="$(call events --extra lines:i:600 | awk -v t0="$T1" 'substr($0,1,19) >= t0')"
+  GDIED="$(echo "$GEV" | grep -P '\tprocess_died\t' | grep -cP '\tcom.google.android.gms\t')"
+  GCR="$(echo "$GEV" | grep -P '\tcrash\t' | grep -cP '\tcom.google.android.gms\t')"
+  XU="$(grep -c 'asks to run as user -' "$OUT/logcat.txt")"
+  FRG="$(grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/addacct-google.txt" | grep -oE '[a-z.]+/[^ ]+' | head -1)"
+  log "INFO Google services in space 1 for 45 s: crashes=$GCR process deaths=$GDIED cross-user refusals in logcat (whole run)=$XU; add account com.google: front=[$FRG] events=[$(echo "$GEV" | grep -P '\taccount_(route|bind_failed|timeout)\t' | cut -f5,8 | tr '\n' '|' | cut -c1-500)]"
+  [ "$GCR" = 0 ] || GMSIN_OK=0
+  case "$FRG" in *com.android.settings*) GMSIN_OK=0;; esac
+  log "RESULT Google services in the space do not crash-loop and 'add Google account' stays in the space: $([ "$GMSIN_OK" = 1 ] && echo PASS || echo FAIL)"
+  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+  call stop --arg "$GUEST" >/dev/null
+  call gms --arg off >/dev/null
+;; esac
+
 # ---- 1.10: "Reset space to factory": every app in space N keeps its install but loses its data and accounts;
 #      the same app in another space is untouched.
 SRESET_OK=0
@@ -969,7 +1001,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] addacct=$ADDACCT_OK brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] addacct=$ADDACCT_OK gms_in_space=$GMSIN_OK brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -983,4 +1015,4 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
   && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
   && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ] \
-  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ] && [ "$ADDACCT_OK" = 1 ]
+  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ] && [ "$ADDACCT_OK" = 1 ] && [ "$GMSIN_OK" = 1 ]

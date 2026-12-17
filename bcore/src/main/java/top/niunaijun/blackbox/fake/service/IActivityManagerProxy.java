@@ -794,6 +794,20 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     args[i] = null;
                 }
             }
+            // 1.11.2: the last argument is the target Android user. Guests send to UserHandle.ALL (-1) / CURRENT (-2)
+            // (Google Play services' sendBroadcastAsUser(ALL) every few seconds), which the system allows only with
+            // INTERACT_ACROSS_USERS - Mi Parallel doesn't have it, so Google Play services crashed with a
+            // SecurityException ("asks to run as user -1") and restarted in a loop inside the space (device report
+            // 2026-12-18): its account authenticator could never be bound, so Chrome's "Add account to device" failed.
+            // A broadcast from the space only ever reaches the space anyway: send it as Mi Parallel's own user.
+            int last = args.length - 1;
+            if (last >= 0 && args[last] instanceof Integer) {
+                int target = (Integer) args[last];
+                int me = android.os.Process.myUid() / 100000;
+                if (target != me) {
+                    args[last] = me;
+                }
+            }
             return method.invoke(who, args);
         }
 
