@@ -1625,6 +1625,13 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
                 } catch (Throwable ignored) {
                 }
             }
+            if (mEngineToken != null) {
+                try {
+                    top.niunaijun.blackbox.core.system.am.BActivityManagerService.get().unbindService(mEngineToken, mAccounts.userId);
+                } catch (Throwable ignored) {
+                }
+                mEngineToken = null;
+            }
         }
 
         public void cancelTimeout() {
@@ -1802,6 +1809,8 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
         
         /** 1.11.2: why the last bind failed, for the account_bind_failed event. */
         String mBindFail = "";
+        /** 1.11.2: this session's connection token in the engine's service records. */
+        android.os.IBinder mEngineToken;
 
         private boolean bindToAuthenticator(String authenticatorType) {
             AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(authenticatorType);
@@ -1835,9 +1844,36 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
 
 
+            // 1.11.2: the engine process bound the authenticator with a plain Context.bindService, which the system
+            // resolved to the PHONE's copy of the app (CI: "Start proc com.miladi.mptest.guest ... for service
+            // MpAuthService", then "caller uid ... lacks android.permission.ACCOUNT_MANAGER"; on the phone the bind to
+            // the phone's Google Play services authenticator was refused). So no in-space account type could ever be
+            // added: Chrome's "Add account to device" failed and fell back to the phone's Settings. Bind the IN-SPACE
+            // authenticator through the engine's stub services, like a guest's own bindService.
+            Intent bindIntent = intent;
+            try {
+                if (mEngineToken == null) mEngineToken = new android.os.Binder();
+                Intent proxy = top.niunaijun.blackbox.core.system.am.BActivityManagerService.get()
+                        .bindService(new Intent(intent), mEngineToken, null, mAccounts.userId);
+                if (proxy != null && top.niunaijun.blackbox.core.system.am.ActiveServices.BLOCKED_BIND_ACTION.equals(proxy.getAction())) {
+                    mBindFail = componentName.getPackageName() + " is in its crash-loop cool-down in this space";
+                    return false;
+                }
+                if (proxy != null && proxy.getComponent() != null
+                        && BlackBoxCore.getHostPkg().equals(proxy.getComponent().getPackageName())) {
+                    bindIntent = proxy;
+                } else {
+                    mBindFail = "the space could not start " + componentName.flattenToShortString();
+                    return false;
+                }
+            } catch (Throwable t) {
+                mBindFail = "the space could not start " + componentName.flattenToShortString() + ": " + t;
+                Log.w(TAG, "engine bind for " + componentName + " failed", t);
+                return false;
+            }
             boolean bound;
             try {
-                bound = mContext.bindService(intent, this, flags);
+                bound = mContext.bindService(bindIntent, this, flags);
             } catch (Throwable t) {
                 Log.w(TAG, "bindService to " + componentName + " threw", t);
                 mBindFail = "bind to " + componentName.flattenToShortString() + " threw " + t;
