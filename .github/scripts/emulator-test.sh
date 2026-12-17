@@ -438,6 +438,7 @@ log "RESULT main-thread hang is reported: $([ "$HANG_OK" = 1 ] && echo PASS || e
 BROWSERS_OK=1
 PAGES_OK=0
 PAGES_GATE_FAIL=""
+FRE_SAME_FAIL=""
 browser_test() {  # browser_test <package> <tag>
   local B="$1" T="$2"
   if ! adb shell pm path "$B" >/dev/null 2>&1; then log "RESULT browser $T: SKIP (not downloaded)"; return; fi
@@ -445,6 +446,8 @@ browser_test() {  # browser_test <package> <tag>
   local T0; T0="$(adb shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')"
   log "add $B: $(call add --arg "$B")"
   log "install state $B: $(call state --arg "$B" --extra channel:s:install)"
+  # 1.11.2: the gating first launches start from cleared data (a real first run, like a fresh add on the phone)
+  case "$T" in firefox|cromite|brave|chromium) log "fresh data for $T: $(call reset --arg "$B")";; esac
   adb logcat -c || true
   adb shell input keyevent KEYCODE_HOME; sleep 1
   adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 2
@@ -476,8 +479,52 @@ browser_test() {  # browser_test <package> <tag>
       || uitap "$OUT/ui-fre-$T-$k.xml" "Skip" || uitap "$OUT/ui-fre-$T-$k.xml" "Got it" || break
     sleep 4
   done
+  # 1.11.2 GATE: the first run must end INSIDE the browser, in this same launch. Until 1.11.1 the harness opened the
+  # page with a "view" intent right after the first-run walk, which brought the browser back even when finishing the
+  # first run had dropped the user on Mi Parallel's home (device report 2026-12-18) - so it masked that bug.
+  # Now, before anything is sent from outside: the foreground activity must be the browser's (its stub, in its own main
+  # process), the browser's last resumed screen must not be a first-run screen, its main process must not have been
+  # started twice, and the page is opened by typing into the browser's own address bar (no outside intent).
+  local samelaunch=-
+  case "$T" in firefox|cromite|brave|chromium)
+    sleep 6
+    adb shell dumpsys activity activities > "$OUT/fre-front-$T.txt" 2>&1
+    adb exec-out screencap -p > "$OUT/v1112-fre-$T.png" || true
+    uidump "$OUT/ui-after-fre-$T.xml"
+    local front; front="$(grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' "$OUT/fre-front-$T.txt" | tr -d '\r')"
+    local stn; stn="$(echo "$front" | grep -oE 'ProxyActivity\$P[0-9]+' | grep -oE '[0-9]+$')"
+    local evf; evf="$(call events --extra lines:i:900 | awk -v t0="$T0" 'substr($0,1,19) >= t0')"
+    local slotpkg=""
+    [ -n "$stn" ] && slotpkg="$(echo "$evf" | grep -P '\tprocess_start\t' | grep -E "stub :p$stn\$" | tail -1 | cut -f7)"
+    local stf; stf="$(call state --arg "$B")"
+    local mainstarts; mainstarts="$(echo "$evf" | grep -P "\tprocess_start\t" | grep -cF "	$B → stub")"
+    local reuse; reuse="$(echo "$evf" | grep -P '\tactivity_reuse\t' | grep -P "\t$B\t" | cut -f8 | tr '\n' '|' | cut -c1-400)"
+    samelaunch=1
+    case "$front" in *com.milad.micloner.MainActivity*|*LauncherActivity*|"") samelaunch=0;; esac
+    [ "$slotpkg" = "$B" ] || samelaunch=0
+    case "$stf" in *activity_resumed*) ;; *) samelaunch=0;; esac
+    echo "$stf" | grep -qiE 'firstrun|FirstRun|Onboarding|Welcome' && samelaunch=0
+    [ "$mainstarts" = 1 ] || samelaunch=0
+    log "INFO $T after first run: front=[$(echo "$front" | grep -oE '[a-z.]+/[^ ]+' | head -1)] stub_owner=$slotpkg state=[$stf] main_process_starts=$mainstarts reuse=[$reuse]"
+    log "RESULT first-run completes into the browser in the same launch ($T): $([ "$samelaunch" = 1 ] && echo PASS || echo FAIL)"
+    [ "$samelaunch" = 1 ] || FRE_SAME_FAIL="$FRE_SAME_FAIL $T"
+  ;; esac
+  local typed=0
+  if [ "$samelaunch" = 1 ]; then
+    # open the page from the browser's own address bar
+    local c=""
+    c="$(python3 .github/scripts/uifind.py "$OUT/ui-after-fre-$T.xml" '(:id/(url_bar|search_box_text|search_box|omnibox_text_field|mozac_browser_toolbar_url_view|mozac_browser_toolbar_edit_url_view|toolbar_wrapper|toolbar_text))' '^(Search or type (web address|URL)|Search or enter address|Search or type URL|Search the web|Search Brave or type a URL|Search or type a URL)$' 2>>"$SUMMARY")" || c=""
+    if [ -n "$c" ]; then
+      adb shell input tap $c; sleep 3
+      adb shell input text "example.com"; sleep 1
+      adb shell input keyevent KEYCODE_ENTER; typed=1
+      log "typed example.com into $T's address bar at [$c]"
+    else
+      log "INFO $T: address bar not found in the UI dump; opening the page with a view intent instead"
+    fi
+  fi
   # (no --extra url: "content call" rejects a value containing ':'; the provider opens https://example.com/ by default)
-  log "view: $(call view --arg "$B")"
+  [ "$typed" = 1 ] || log "view: $(call view --arg "$B")"
   sleep 20
   adb exec-out screencap -p > "$OUT/b2-$T-page.png" || true
   adb shell uiautomator dump /sdcard/ub.xml >/dev/null 2>&1 && adb pull /sdcard/ub.xml "$OUT/ui-b-$T.xml" >/dev/null 2>&1
@@ -503,6 +550,23 @@ browser_test() {  # browser_test <package> <tag>
   # the page's own text only: the address bar always shows "example.com", also over Chromium's "Aw, Snap!" page
   grep -q "Example Domain" "$OUT/ui-b-$T.xml" 2>/dev/null && pageok=1
   echo "$ocr" | grep -qiE "Aw, Snap|Something went wrong while displaying" && pageok=0
+  # 1.11.2: on the API 30 image Chromium trunk's GPU process (privileged_process0) sometimes stalls on its first
+  # surface in the emulator's GL (no log for ~20 s, then Chromium's GPU watchdog restarts it); the tab stays blank
+  # until then. Look once more after 25 s, as a user would, and say so. "Aw, Snap" still fails.
+  if [ "$pageok" = 0 ] && command -v tesseract >/dev/null 2>&1; then
+    local gpudied; gpudied=$(call events --extra lines:i:400 | grep -P "\t$B\t" | awk -v t0="$T0" 'substr($0,1,19) >= t0' | grep -P "\tprocess_died\t" | grep -c "privileged_process")
+    sleep 25
+    adb exec-out screencap -p > "$OUT/b3-$T-page-late.png" || true
+    local img2="$OUT/b3-$T-page-late.png"
+    if command -v convert >/dev/null 2>&1; then convert "$img2" -resize 300% -colorspace Gray "$OUT/ocr-in2.png" 2>/dev/null && img2="$OUT/ocr-in2.png"; fi
+    local ocr2; ocr2="$(tesseract "$img2" - 2>/dev/null | tr '\n' ' ')"
+    echo "$ocr2" > "$OUT/ocr-b-$T-late.txt"
+    local late=0
+    echo "$ocr2" | grep -qiE "Example Domain|documentation examples|illustrative examples" && late=1
+    echo "$ocr2" | grep -qiE "Aw, Snap|Something went wrong while displaying" && late=0
+    log "INFO $T page not shown at 20 s; at 45 s: $([ "$late" = 1 ] && echo rendered || echo still not rendered) (GPU process deaths so far: $gpudied)"
+    pageok=$late
+  fi
   local st2; st2="$(call state --arg "$B")"
   log "state after opening a page $B: $st2"
   # only this run's events (a relaunch must not count the first launch's renderer deaths)
@@ -513,7 +577,9 @@ browser_test() {  # browser_test <package> <tag>
   grep -P "\t(crash|launch_failed|app_create_failed|crash_loop|hang)\t" "$OUT/events-b-$T.txt" | cut -c1-400 | head -6 | tee -a "$SUMMARY"
   local rdied; rdied=$(grep -P "\tprocess_died\t" "$OUT/events-b-$T.txt" | grep -c "sandboxed_process")
   log "INFO $T renderer deaths: $rdied; chromium flags: $(grep -cP '\tchromium_flags\t' "$OUT/events-b-$T.txt")"
-  log "RESULT browser $T renders https://example.com (OCR/a11y): $([ "$pageok" = 1 ] && echo PASS || echo FAIL)"
+  log "RESULT browser $T renders https://example.com (OCR/a11y): $([ "$pageok" = 1 ] && echo PASS || echo FAIL) [$([ "$typed" = 1 ] && echo "typed in its own address bar, same launch" || echo "view intent")]"
+  [ "$samelaunch" = 1 ] && cp "$OUT/b2-$T-page.png" "$OUT/v1112-page-$T.png" 2>/dev/null
+  [ "$samelaunch" = 1 ] && [ -f "$OUT/b3-$T-page-late.png" ] && cp "$OUT/b3-$T-page-late.png" "$OUT/v1112-page-$T.png" 2>/dev/null
   [ "$pageok" = 1 ] && PAGES_OK=$((PAGES_OK+1))
   LAST_PAGE_OK=$pageok; LAST_RDIED=$rdied
   # 1.11.1: the page itself is gating for the four browsers on first launch and for Brave's relaunch
@@ -869,7 +935,7 @@ log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -883,4 +949,4 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
   && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
   && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ] \
-  && [ -z "$PAGES_GATE_FAIL" ]
+  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ]
