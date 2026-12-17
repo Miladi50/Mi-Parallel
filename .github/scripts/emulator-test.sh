@@ -503,6 +503,23 @@ browser_test() {  # browser_test <package> <tag>
   # the page's own text only: the address bar always shows "example.com", also over Chromium's "Aw, Snap!" page
   grep -q "Example Domain" "$OUT/ui-b-$T.xml" 2>/dev/null && pageok=1
   echo "$ocr" | grep -qiE "Aw, Snap|Something went wrong while displaying" && pageok=0
+  # 1.11.2: on the API 30 image Chromium trunk's GPU process (privileged_process0) sometimes stalls on its first
+  # surface in the emulator's GL (no log for ~20 s, then Chromium's GPU watchdog restarts it); the tab stays blank
+  # until then. Look once more after 25 s, as a user would, and say so. "Aw, Snap" still fails.
+  if [ "$pageok" = 0 ] && command -v tesseract >/dev/null 2>&1; then
+    local gpudied; gpudied=$(call events --extra lines:i:400 | grep -P "\t$B\t" | awk -v t0="$T0" 'substr($0,1,19) >= t0' | grep -P "\tprocess_died\t" | grep -c "privileged_process")
+    sleep 25
+    adb exec-out screencap -p > "$OUT/b3-$T-page-late.png" || true
+    local img2="$OUT/b3-$T-page-late.png"
+    if command -v convert >/dev/null 2>&1; then convert "$img2" -resize 300% -colorspace Gray "$OUT/ocr-in2.png" 2>/dev/null && img2="$OUT/ocr-in2.png"; fi
+    local ocr2; ocr2="$(tesseract "$img2" - 2>/dev/null | tr '\n' ' ')"
+    echo "$ocr2" > "$OUT/ocr-b-$T-late.txt"
+    local late=0
+    echo "$ocr2" | grep -qiE "Example Domain|documentation examples|illustrative examples" && late=1
+    echo "$ocr2" | grep -qiE "Aw, Snap|Something went wrong while displaying" && late=0
+    log "INFO $T page not shown at 20 s; at 45 s: $([ "$late" = 1 ] && echo rendered || echo still not rendered) (GPU process deaths so far: $gpudied)"
+    pageok=$late
+  fi
   local st2; st2="$(call state --arg "$B")"
   log "state after opening a page $B: $st2"
   # only this run's events (a relaunch must not count the first launch's renderer deaths)
