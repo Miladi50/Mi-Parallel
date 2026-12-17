@@ -37,6 +37,27 @@ public class ActiveServices {
     private final Map<IBinder, RunningServiceRecord> mRunningTokens = new HashMap<>();
     private final Map<IBinder, ConnectedServiceRecord> mConnectedServices = new HashMap<>();
 
+    /** 1.11: intent identifier prefix carrying a bindIsolatedService instance name (see IActivityManagerProxy). */
+    public static final String INSTANCE_PREFIX = "mp-instance:";
+
+    /**
+     * 1.11: the process a service instance runs in. Without an instance name: the manifest process, as before. With
+     * one: its own process, named the way Android names isolated-service instances
+     * (process:service-class:instance), so two instances never share a process or a service object.
+     */
+    static String instanceProcessName(Intent intent, ServiceInfo serviceInfo) {
+        String id = null;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29 && intent != null) id = intent.getIdentifier();
+        } catch (Throwable ignored) {
+        }
+        if (id == null || !id.startsWith(INSTANCE_PREFIX)) return serviceInfo.processName;
+        String inst = id.substring(INSTANCE_PREFIX.length());
+        int bar = inst.indexOf('|');
+        if (bar >= 0) inst = inst.substring(0, bar);
+        return serviceInfo.processName + ":" + serviceInfo.name + ":" + inst;
+    }
+
     /** 1.6: returned by bindService while the target app is in its crash-loop cool-down. */
     public static final String BLOCKED_BIND_ACTION = "top.niunaijun.blackbox.BIND_BLOCKED_CRASH_LOOP";
 
@@ -125,7 +146,7 @@ public class ActiveServices {
         }
         ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(
                 serviceInfo.packageName,
-                serviceInfo.processName,
+                instanceProcessName(intent, serviceInfo),
                 userId,
                 -1, Binder.getCallingPid());
 

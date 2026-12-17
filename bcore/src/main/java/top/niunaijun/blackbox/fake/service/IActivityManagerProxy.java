@@ -439,7 +439,23 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 return r;
             }
             if (resolveInfo != null || AppSystemEnv.isOpenPackage(intent.getComponent())) {
-                Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(intent,
+                // 1.11: bindIsolatedService / bindServiceInstance with an instance name is ONE service class bound
+                // several times, each instance its own process (Chrome/Brave Trichrome-Monochrome renderers: every tab
+                // and the spare renderer are SandboxedProcessService0 with instance "0", "1", ...). The engine used to
+                // put every instance into the same stub process and hand every connection the same service, so two
+                // renderer hosts in the browser shared one renderer and closing one (the spare) closed the other: the
+                // renderer exited again and again and the tab never drew. The instance now travels to the engine as
+                // the intent identifier (part of intent identity, invisible to the service), which gives it its own
+                // process and its own service record.
+                Intent engineIntent = intent;
+                if (resolveInfo != null && android.os.Build.VERSION.SDK_INT >= 29
+                        && instanceNameIndex >= 0 && instanceNameIndex < args.length && args[instanceNameIndex] instanceof String) {
+                    engineIntent = new Intent(intent);
+                    String id = intent.getIdentifier();
+                    engineIntent.setIdentifier(top.niunaijun.blackbox.core.system.am.ActiveServices.INSTANCE_PREFIX
+                            + args[instanceNameIndex] + (id != null ? "|" + id : ""));
+                }
+                Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(engineIntent,
                         connection == null ? null : connection.asBinder(),
                         resolvedType,
                         userId);

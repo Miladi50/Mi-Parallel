@@ -528,11 +528,11 @@ browser_test com.brave.browser brave
 if adb shell pm path com.brave.browser >/dev/null 2>&1; then
   SAVED_BROWSERS_OK=$BROWSERS_OK; SAVED_PAGES_OK=$PAGES_OK
   BRAVE_FAILED=0; grep -q "RESULT browser brave renders.*PASS" "$SUMMARY" || BRAVE_FAILED=1
-  log "chromeflags: $(call chromeflags --arg '--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2,spare_render_process_host_manager_impl=2' --extra pkg:s:com.brave.browser)"
+  log "chromeflags: $(call chromeflags --arg "'--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2,spare_render_process_host_manager_impl=2'" --extra pkg:s:com.brave.browser)"
   browser_test com.brave.browser brave-verbose
   grep -E "chromium|cr_ChildProcess|cr_ChildProcessConn|ChildConnAllocator" "$OUT/logcat.txt" | grep -iE "child|render|spare|connection|launch" | tail -300 > "$OUT/brave-verbose-child.txt" || true
   if [ "$BRAVE_FAILED" = 1 ]; then
-    log "chromeflags: $(call chromeflags --arg '--single-process' --extra pkg:s:com.brave.browser)"
+    log "chromeflags: $(call chromeflags --arg "'--single-process'" --extra pkg:s:com.brave.browser)"
     browser_test com.brave.browser brave-single
   fi
   log "chromeflags cleared: $(call chromeflags --extra pkg:s:com.brave.browser)"
