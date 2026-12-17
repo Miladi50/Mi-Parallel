@@ -28,15 +28,14 @@ import top.niunaijun.blackbox.utils.SpaceLog;
  * per-app framework threads, and Chrome 14x+ ships a stricter renderer policy (kUseRendererProcessPolicy /
  * kRestrictRendererPoliciesInBaseline) — some of those threads' system calls are outside it.
  *
- * <p>The renderer here cannot be isolated (an isolated process could not reach the engine), so the sandbox that
- * was designed for an isolated process is turned off for Chromium guests, exactly the way Chromium supports it:
- * the browser reads its command line from /data/local/chrome-command-line (CommandLineInitUtil, a root-only file
- * on a real phone) and propagates --no-sandbox to its renderers. That one path is substituted (never denied) with
- * a file in the guest's own data directory. Nothing else of the browser changes.
+ * <p>1.11.2: that diagnosis was wrong. The silent renderer exits were the shared-instance bug (every
+ * bindIsolatedService instance in one process and one service object: the browser dropped its spare renderer and the
+ * tab's renderer went with it), fixed in 1.11.1. With it fixed, Brave and Chromium render with the renderer sandbox ON
+ * on API 30/34/35 (CI 1.11.1 sandbox-on runs), so --no-sandbox is no longer forced: the browser runs with its own
+ * command line, and /data/local/chrome-command-line is substituted only when the adb-only test provider wrote extra
+ * switches (CI diagnostics; "mp-no-sandbox" there brings back the old --no-sandbox for a comparison run).
  */
 public final class ChromiumFlags {
-    private static final String FLAGS = "_ --no-sandbox";
-
     /**
      * Extra switches for every Chromium guest, one line (empty = none). Written only by the adb-only test provider
      * (CI diagnostics, e.g. verbose renderer logging); the app never writes it, so on a phone it does not exist.
@@ -45,6 +44,7 @@ public final class ChromiumFlags {
         return new File(top.niunaijun.blackbox.core.env.BEnvironment.getSystemDir(), "chromium-extra-flags.conf");
     }
 
+    /** The browser's command line, or null when there is nothing to add (then nothing is substituted). */
     static String flags() {
         String extra = "";
         try {
@@ -54,13 +54,11 @@ public final class ChromiumFlags {
             }
         } catch (Throwable ignored) {
         }
-        // adb-only test switch (CI): "mp-keep-sandbox" in the extra file keeps Chromium's renderer sandbox on
-        String base = FLAGS;
-        if (extra.contains("mp-keep-sandbox")) {
-            base = "_";
-            extra = extra.replace("mp-keep-sandbox", "").trim();
-        }
-        return base + (extra.isEmpty() ? "" : " " + extra) + "\n";
+        // adb-only test switch (CI): "mp-no-sandbox" turns Chromium's renderer sandbox off (the 1.11.0-1.11.1 default)
+        if (extra.contains("mp-no-sandbox")) extra = ("--no-sandbox " + extra.replace("mp-no-sandbox", "")).trim();
+        extra = extra.replace("mp-keep-sandbox", "").trim();   // the old CI switch: the sandbox is on by default now
+        if (extra.isEmpty()) return null;
+        return "_ " + extra + "\n";
     }
     private static final String[] FILES = {"chrome-command-line"};
 
@@ -84,7 +82,12 @@ public final class ChromiumFlags {
         if (dataDir == null || !isChromium(pkg, userId)) return;
         try {
             File f = new File(dataDir, "mp_chromium_command_line");
-            byte[] want = flags().getBytes(StandardCharsets.UTF_8);
+            String line = flags();
+            if (line == null) {
+                if (f.isFile()) f.delete();
+                return;
+            }
+            byte[] want = line.getBytes(StandardCharsets.UTF_8);
             byte[] have = null;
             try {
                 if (f.isFile()) have = java.nio.file.Files.readAllBytes(f.toPath());
@@ -102,7 +105,7 @@ public final class ChromiumFlags {
                 rule.put("/data/local/tmp/" + name, f.getAbsolutePath());
             }
             if (BlackBoxCore.getAppProcessName() == null || pkg.equals(BlackBoxCore.getAppProcessName())) {
-                SpaceLog.i("chromium_flags", pkg, userId, "renderer seccomp sandbox off (renderer runs in a non-isolated stub)");
+                SpaceLog.i("chromium_flags", pkg, userId, "test command line: " + line.trim());
             }
         } catch (Throwable t) {
             SpaceLog.w("chromium_flags", pkg, userId, "could not prepare the command line file", t);

@@ -558,16 +558,16 @@ if adb shell pm path com.brave.browser >/dev/null 2>&1 && [ "${BRAVE_FAILED:-0}"
   BROWSERS_OK=$SAVED_BROWSERS_OK; PAGES_OK=$SAVED_PAGES_OK
 fi
 browser_test org.chromium.chrome chromium
-# 1.11.1 (informational): does a page still render with Chromium's renderer sandbox ON (no --no-sandbox)? If yes on
-# every API, the --no-sandbox substitution can go. Results here never change the gate.
+# 1.11.2: Chromium's renderer sandbox is ON by default now (no --no-sandbox; the gating runs above use it).
+# Informational comparison: the same two browsers with the old --no-sandbox. Results here never change the gate.
 SB_SAVED_BROWSERS_OK=$BROWSERS_OK; SB_SAVED_PAGES_OK=$PAGES_OK
-log "chromeflags: $(call chromeflags --arg "mp-keep-sandbox" --extra pkg:s:com.brave.browser)"
+log "chromeflags: $(call chromeflags --arg "mp-no-sandbox" --extra pkg:s:com.brave.browser)"
 call stop --arg org.chromium.chrome >/dev/null
-for SBB in "com.brave.browser brave-sandbox" "org.chromium.chrome chromium-sandbox"; do
+for SBB in "com.brave.browser brave-nosandbox" "org.chromium.chrome chromium-nosandbox"; do
   read -r SBP SBT <<< "$SBB"
   if adb shell pm path "$SBP" >/dev/null 2>&1; then
     browser_test "$SBP" "$SBT"
-    log "INFO sandbox-on $SBT page=$LAST_PAGE_OK renderer deaths=$LAST_RDIED"
+    log "INFO sandbox-off $SBT page=$LAST_PAGE_OK renderer deaths=$LAST_RDIED"
   fi
 done
 log "chromeflags cleared: $(call chromeflags --extra pkg:s:com.brave.browser)"
