@@ -1014,6 +1014,36 @@ public class IActivityManagerProxy extends ClassInvocationStub {
         }
     }
 
+    /**
+     * 1.11.2: Android 15 checks permissions with IActivityManager.checkPermissionForDevice(permission, pid, uid, deviceId)
+     * (PermissionManager.checkPermissionUncached), so the checkPermission hook below was never reached there. CI (API 35):
+     * an in-space account authenticator refused the engine's addAccount call with "Access denied, requires:
+     * android.permission.ACCOUNT_MANAGER" (IAccountAuthenticator.Stub enforces it through PermissionEnforcer ->
+     * Context.checkPermission), while API 30/34 passed. Same grants as checkPermission; the uid is the third argument.
+     */
+    @ProxyMethod("checkPermissionForDevice")
+    public static class checkPermissionForDevice extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length >= 3 && args[2] instanceof Integer
+                    && (int) args[2] == BlackBoxCore.getBUid()) {
+                args[2] = BlackBoxCore.getHostUid();
+            }
+            String permission = args != null && args.length > 0 && args[0] instanceof String ? (String) args[0] : null;
+            if (permission != null && grantedInSpace(permission)) {
+                return PackageManager.PERMISSION_GRANTED;
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    static boolean grantedInSpace(String permission) {
+        return permission.equals(Manifest.permission.ACCOUNT_MANAGER)
+                || permission.equals(Manifest.permission.SEND_SMS)
+                || isAudioPermission(permission)
+                || isStorageOrMediaPermission(permission);
+    }
+
     @ProxyMethod("checkPermission")
     public static class checkPermission extends MethodHook {
         @Override
