@@ -457,7 +457,7 @@ browser_test() {  # browser_test <package> <tag>
   log "launch state $B: $st1"
   adb exec-out screencap -p > "$OUT/b1-$T-launch.png" || true
   # walk through first-run screens (Cromite "Continue", Firefox onboarding) so the page can show
-  for k in 1 2 3 4 5; do
+  for k in 1 2 3 4 5 6 7 8; do
     uidump "$OUT/ui-fre-$T-$k.xml"
     if grep -q 'text="Choose your search engine"' "$OUT/ui-fre-$T-$k.xml" 2>/dev/null; then
       # Cromite's search-engine choice screen: pick one, then confirm
@@ -468,7 +468,8 @@ browser_test() {  # browser_test <package> <tag>
     uitap "$OUT/ui-fre-$T-$k.xml" "Continue" || uitap "$OUT/ui-fre-$T-$k.xml" "Accept & continue" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "Get started" || uitap "$OUT/ui-fre-$T-$k.xml" "Start browsing" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "Use without an account" || uitap "$OUT/ui-fre-$T-$k.xml" "Stay signed out" \
-      || uitap "$OUT/ui-fre-$T-$k.xml" "Don't allow" || uitap "$OUT/ui-fre-$T-$k.xml" "Later" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Don't allow" || uitap "$OUT/ui-fre-$T-$k.xml" "Maybe later" || uitap "$OUT/ui-fre-$T-$k.xml" "Later" \
+      || uitap "$OUT/ui-fre-$T-$k.xml" "Not now" || uitap "$OUT/ui-fre-$T-$k.xml" "No, thanks" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "No thanks" || uitap "$OUT/ui-fre-$T-$k.xml" "Not now" \
       || uitap "$OUT/ui-fre-$T-$k.xml" "Skip" || uitap "$OUT/ui-fre-$T-$k.xml" "Got it" || break
     sleep 4
@@ -512,6 +513,17 @@ browser_test() {  # browser_test <package> <tag>
 browser_test org.mozilla.firefox firefox
 browser_test org.cromite.cromite cromite
 browser_test com.brave.browser brave
+# 1.11 diagnostics (informational, never gating): when Brave's page did not render, run it again with verbose
+# Chromium logging for the renderer/child-process code, then once in single-process mode (no renderer process).
+if adb shell pm path com.brave.browser >/dev/null 2>&1 && ! grep -q "RESULT browser brave renders.*PASS" "$SUMMARY"; then
+  SAVED_BROWSERS_OK=$BROWSERS_OK; SAVED_PAGES_OK=$PAGES_OK
+  log "chromeflags: $(call chromeflags --arg '--enable-logging;--vmodule=child_process_launcher_helper_android=2,render_process_host_impl=2,child_thread_impl=2,child_process_connection=2,renderer_main=2,content_main_runner_impl=2,child_process_launcher=2' --extra pkg:s:com.brave.browser)"
+  browser_test com.brave.browser brave-verbose
+  log "chromeflags: $(call chromeflags --arg '--single-process' --extra pkg:s:com.brave.browser)"
+  browser_test com.brave.browser brave-single
+  log "chromeflags cleared: $(call chromeflags --extra pkg:s:com.brave.browser)"
+  BROWSERS_OK=$SAVED_BROWSERS_OK; PAGES_OK=$SAVED_PAGES_OK
+fi
 browser_test org.chromium.chrome chromium
 
 # ---- 1.7 checks ---------------------------------------------------------------------------------------------
@@ -755,13 +767,17 @@ log "layout: $(call layout --arg cards)"
 adb shell am force-stop "$HOST"; sleep 1
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 5
 uidump "$OUT/ui/layout-cards.xml"; adb exec-out screencap -p > "$OUT/ui/layout-cards.png" || true
-if grep -q 'text="New space"' "$OUT/ui/layout-cards.xml" 2>/dev/null && grep -qE 'text="[0-9]+ spaces? ·' "$OUT/ui/layout-cards.xml" 2>/dev/null; then LAYOUT_OK=1; fi
+# the cards layout: header "N spaces · M apps" and a per-space card menu (the grid has neither)
+if grep -q 'content-desc="Space menu"' "$OUT/ui/layout-cards.xml" 2>/dev/null && grep -qE 'text="[0-9]+ spaces? ·' "$OUT/ui/layout-cards.xml" 2>/dev/null; then LAYOUT_OK=1; fi
 WH="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)"; SW="${WH%x*}"; SH="${WH#*x}"
-[ -n "$SW" ] && { adb shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/4)) 400 >/dev/null 2>&1; sleep 2; adb exec-out screencap -p > "$OUT/ui/layout-cards-2.png" || true; }
-# the settings page with the switch
+[ -n "$SW" ] && { adb shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/4)) 400 >/dev/null 2>&1; sleep 2; adb exec-out screencap -p > "$OUT/ui/layout-cards-2.png" || true; uidump "$OUT/ui/layout-cards-2.xml"; }
+log "INFO cards layout 'New space' card after scrolling: $(grep -c 'text="New space"' "$OUT/ui/layout-cards-2.xml" 2>/dev/null)"
+# the settings page with the switch (the bottom bar's unselected tabs are icons without labels: open it by deep link)
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open settings >/dev/null 2>&1; sleep 5
 uidump "$OUT/ui/nav.xml"
-if uitap "$OUT/ui/nav.xml" "Settings"; then
-  sleep 2; uidump "$OUT/ui/settings-0.xml"
+if grep -q 'text="Appearance"' "$OUT/ui/nav.xml"; then
+  cp "$OUT/ui/nav.xml" "$OUT/ui/settings-0.xml"
   if uitap "$OUT/ui/settings-0.xml" "Appearance"; then
     sleep 2; uidump "$OUT/ui/settings-layout.xml"; adb exec-out screencap -p > "$OUT/ui/settings-layout.png" || true
     grep -q 'text="Home layout"' "$OUT/ui/settings-layout.xml" || LAYOUT_OK=0
@@ -785,11 +801,11 @@ if uilong "$OUT/ui/layout-grid.xml" "MP Guest Test"; then
   done
   if uitap "$OUT/ui/options.xml" "Device profile"; then
     sleep 3; uidump "$OUT/ui/picker.xml"; adb exec-out screencap -p > "$OUT/ui/device-picker.png" || true
-    grep -q 'content-desc="Samsung"' "$OUT/ui/picker.xml" && grep -q 'text="Google Pixel"' "$OUT/ui/picker.xml" && PICKER_OK=1
+    grep -q 'content-desc="Samsung"' "$OUT/ui/picker.xml" && grep -q 'content-desc="Xiaomi"' "$OUT/ui/picker.xml" && PICKER_OK=1
   fi
 fi
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
-log "RESULT device picker shows brands with logos (Samsung logo, Google Pixel): $([ "$PICKER_OK" = 1 ] && echo PASS || echo FAIL)"
+log "RESULT device picker shows brands with logos (Samsung, Xiaomi logos): $([ "$PICKER_OK" = 1 ] && echo PASS || echo FAIL)"
 # the app options sheet with the new Storage row (screenshot), then back to the default display
 if uilong "$OUT/ui/layout-grid.xml" "MP Guest Test"; then
   sleep 2; uidump "$OUT/ui/options2.xml"

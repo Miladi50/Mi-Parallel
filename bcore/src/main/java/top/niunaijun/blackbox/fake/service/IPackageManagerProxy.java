@@ -126,6 +126,44 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    /** 1.11 (API 33+): the list form of setComponentEnabledSetting, a no-op like the single form. */
+    @ProxyMethod("setComponentEnabledSettings")
+    public static class SetComponentEnabledSettings extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return null;
+        }
+    }
+
+    /**
+     * 1.11: an app asking about (or switching) its own enabled state. The phone does not know a package that only
+     * lives in the space (IllegalArgumentException "Unknown package"), so packages in the space answer DEFAULT and
+     * a set is a no-op, like setComponentEnabledSetting; packages outside the space get the phone's real answer.
+     */
+    @ProxyMethod("getApplicationEnabledSetting")
+    public static class GetApplicationEnabledSetting extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args != null && args.length > 0 && args[0] instanceof String) {
+                try {
+                    if (BlackBoxCore.getBPackageManager().getApplicationInfo((String) args[0], 0, BActivityThread.getUserId()) != null) {
+                        return PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("setApplicationEnabledSetting")
+    public static class SetApplicationEnabledSetting extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            return null;
+        }
+    }
+
     @ProxyMethod("getPackageInfo")
     public static class GetPackageInfo extends MethodHook {
         @Override

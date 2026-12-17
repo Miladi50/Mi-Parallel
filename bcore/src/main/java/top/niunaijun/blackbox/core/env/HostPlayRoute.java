@@ -84,4 +84,17 @@ public final class HostPlayRoute {
         for (String x : IDENTITY_BOUND) if (x.equals(a)) return true;
         return false;
     }
+
+    private static final String[] GAMES = {
+            "com.google.android.gms.games.service.START",
+            "com.google.android.gms.games.internal.connect.service.START",
+    };
+
+    /** 1.11: Play Games services binds (sign-in, achievements...). */
+    public static boolean isGamesBind(Intent intent) {
+        String a = intent == null ? null : intent.getAction();
+        if (a == null) return false;
+        for (String x : GAMES) if (x.equals(a)) return true;
+        return false;
+    }
 }

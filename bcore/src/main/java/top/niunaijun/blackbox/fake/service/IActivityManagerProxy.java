@@ -401,6 +401,17 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             // real Play Store, never to a Play copy inside the space (which crash-loops, so the bind hung). Same
             // intent, same connection; the system attributes it to Mi Parallel. See HostPlayRoute.
             String resolvedPkg = resolveInfo != null && resolveInfo.serviceInfo != null ? resolveInfo.serviceInfo.packageName : null;
+            // 1.11: Play Games sign-in when Google Play services is not in this space: the bind used to reach the
+            // phone's Play services as Mi Parallel, which has no Play Games identity, and a game (Unity) sat on its
+            // splash waiting for an answer. Refused at once, exactly what a phone without Play Games does.
+            if (resolveInfo == null && top.niunaijun.blackbox.core.env.HostPlayRoute.isGamesBind(intent)) {
+                try {
+                    top.niunaijun.blackbox.utils.SpaceLog.i("play_route", BActivityThread.getAppPackageName(), userId,
+                            "bind " + intent.getAction() + " -> Play Games not in the space, refused");
+                } catch (Throwable ignored) {
+                }
+                return (method.getReturnType() == boolean.class) ? (Object) Boolean.FALSE : (Object) 0;
+            }
             if (top.niunaijun.blackbox.core.env.HostPlayRoute.routeService(intent, resolvedPkg)
                     && top.niunaijun.blackbox.core.env.HostPlayRoute.isIdentityBound(intent)) {
                 try {

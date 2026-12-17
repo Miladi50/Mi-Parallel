@@ -35,7 +35,27 @@ import top.niunaijun.blackbox.utils.SpaceLog;
  * a file in the guest's own data directory. Nothing else of the browser changes.
  */
 public final class ChromiumFlags {
-    private static final String FLAGS = "_ --no-sandbox\n";
+    private static final String FLAGS = "_ --no-sandbox";
+
+    /**
+     * Extra switches for every Chromium guest, one line (empty = none). Written only by the adb-only test provider
+     * (CI diagnostics, e.g. verbose renderer logging); the app never writes it, so on a phone it does not exist.
+     */
+    public static File extraFile() {
+        return new File(top.niunaijun.blackbox.core.env.BEnvironment.getSystemDir(), "chromium-extra-flags.conf");
+    }
+
+    static String flags() {
+        String extra = "";
+        try {
+            File f = extraFile();
+            if (f.isFile() && f.length() < 4096) {
+                extra = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).replace('\n', ' ').trim();
+            }
+        } catch (Throwable ignored) {
+        }
+        return FLAGS + (extra.isEmpty() ? "" : " " + extra) + "\n";
+    }
     private static final String[] FILES = {"chrome-command-line"};
 
     private ChromiumFlags() {
@@ -58,11 +78,17 @@ public final class ChromiumFlags {
         if (dataDir == null || !isChromium(pkg, userId)) return;
         try {
             File f = new File(dataDir, "mp_chromium_command_line");
-            if (!f.isFile() || f.length() != FLAGS.length()) {
+            byte[] want = flags().getBytes(StandardCharsets.UTF_8);
+            byte[] have = null;
+            try {
+                if (f.isFile()) have = java.nio.file.Files.readAllBytes(f.toPath());
+            } catch (Throwable ignored) {
+            }
+            if (have == null || !java.util.Arrays.equals(have, want)) {
                 File parent = f.getParentFile();
                 if (parent != null) parent.mkdirs();
                 try (FileOutputStream out = new FileOutputStream(f)) {
-                    out.write(FLAGS.getBytes(StandardCharsets.UTF_8));
+                    out.write(want);
                 }
             }
             for (String name : FILES) {

@@ -158,6 +158,13 @@ class SpaceTestProvider : ContentProvider() {
                         out.putString("result", "started")
                     }
                 }
+                "chromeflags" -> {
+                    // adb hook for CI diagnostics: extra Chromium switches for Chromium guests (empty arg clears)
+                    val f = top.niunaijun.blackbox.core.env.ChromiumFlags.extraFile()
+                    if (arg.isNullOrBlank()) f.delete() else { f.parentFile?.mkdirs(); f.writeText(arg.replace(';', ' ')) }
+                    extras?.getString("pkg")?.let { p -> runCatching { BlackBoxCore.get().stopPackage(p, user) } }
+                    out.putString("result", "chromeflags=" + (if (f.isFile()) f.readText() else ""))
+                }
                 "bypass" -> {
                     // adb hook for the CI test: turn the per-app "Bypass detection" on or off.
                     val pkg = arg ?: error("package missing")
