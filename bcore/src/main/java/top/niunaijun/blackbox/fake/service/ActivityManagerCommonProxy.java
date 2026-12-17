@@ -68,6 +68,11 @@ public class ActivityManagerCommonProxy {
                 intent.setData(FileProviderHandler.convertFileUri(BActivityThread.getApplication(), intent.getData()));
                 return method.invoke(who, args);
             }
+            // 1.11.2: "Add account" settings screen (Chromium's "Add account to device") stays in the space instead of
+            // opening the phone's own Settings -> Accounts. See AddAccountRoute.
+            if (top.niunaijun.blackbox.core.env.AddAccountRoute.route(intent)) {
+                return 0;
+            }
             String dataString = intent.getDataString();
             if (dataString != null && dataString.equals("package:" + BActivityThread.getAppPackageName())) {
                 intent.setData(Uri.parse("package:" + BlackBoxCore.getHostPkg()));

@@ -58,6 +58,12 @@ public class ActivityStack {
      * BActivityManagerService.startActivity for LauncherActivity, which brings the task to front from the foreground.
      */
     public static final ThreadLocal<Integer> sReuseTask = new ThreadLocal<>();
+    /**
+     * 1.11.2: true while BActivityManagerService.startActivity runs, i.e. for a start from OUTSIDE the guest (Mi
+     * Parallel's launcher tile / LauncherActivity, a link or view intent handed in by the host). Starts made by the
+     * guest itself (Activity.startActivity, a PendingIntent the guest sent) go through startActivityAms and are false.
+     */
+    public static final ThreadLocal<Boolean> sOutsideStart = new ThreadLocal<>();
 
     private static void reuse(TaskRecord task, ActivityInfo info, int userId, String how) {
         sReuseTask.set(task.id);
@@ -161,9 +167,31 @@ public class ActivityStack {
         // system restored the task's old screen (outside start of a stopped guest's other activity: first-run screen,
         // a link, a notification). Only a plain relaunch of the same root intent keeps the system's restore.
         ActivityRecord liveTop = taskRecord.getTopActivityRecord();
-        boolean sameRoot = !(clearTop || singleTop || clearTask)
+        boolean sameRootIntent = !(clearTop || singleTop || clearTask)
                 && ComponentUtils.intentFilterEquals(taskRecord.rootIntent, intent)
                 && taskRecord.rootIntent.getFlags() == intent.getFlags();
+        // 1.11.2: "same root intent -> only bring the task to front" is Android's rule for a task whose ROOT ACTIVITY IS
+        // STILL THERE. Android keeps the task's intent pointing at its effective root (the bottom activity that is not
+        // finishing); the engine kept the intent of the task's first activity forever. Chromium browsers start through
+        // a trampoline (Main -> ChromeTabbedActivity -> FirstRunActivity, Main and the tabbed activity finish), and the
+        // first-run screen sends a ONE_SHOT PendingIntent for that same Main intent when the user finishes it. The engine
+        // matched the long-gone Main and only moved the task to front: nothing was started, the first-run screen waited
+        // for another activity to resume, the user tapped again, the one-shot PendingIntent answered START_CANCELED
+        // (-96), Chromium then finished the first-run screen and the empty task dropped the user on Mi Parallel's home
+        // (Brave "Start browsing", Chrome "Stay signed out"). Now a start made by the guest itself collapses into "task
+        // to front" only while the root activity is alive; otherwise the activity is really started on top of the task.
+        // A start from outside (Mi Parallel's tile = the phone launcher's icon tap) keeps the old behaviour: a launcher
+        // tap of a running app restores its task as it is.
+        boolean outside = Boolean.TRUE.equals(sOutsideStart.get());
+        boolean rootAlive = rootActivityAlive(taskRecord);
+        boolean sameRoot = sameRootIntent && (rootAlive || outside);
+        if (sameRootIntent && !sameRoot) {
+            try {
+                SpaceLog.i("activity_reuse", activityInfo.packageName, userId, activityInfo.name + " -> task " + taskRecord.id
+                        + ": root activity finished, started again on top (in-app start)");
+            } catch (Throwable ignored) {
+            }
+        }
         if (!sameRoot && (liveTop == null || !processAlive(liveTop))) {
             synchronized (taskRecord.activities) {
                 for (ActivityRecord a : taskRecord.activities) a.finished = true;
@@ -183,9 +211,7 @@ public class ActivityStack {
             notStartToFront = true;
         }
 
-        boolean startTaskToFront = !notStartToFront
-                && ComponentUtils.intentFilterEquals(taskRecord.rootIntent, intent)
-                && taskRecord.rootIntent.getFlags() == intent.getFlags();
+        boolean startTaskToFront = !notStartToFront && sameRoot;
 
         if (startTaskToFront) {
             reuse(taskRecord, activityInfo, userId, "same root intent, task to front");
@@ -295,6 +321,21 @@ public class ActivityStack {
                 ? topActivityRecord.component.getShortClassName() : "?"));
         return startActivityInSourceTask(intent,
                 resolvedType, resultTo, resultWho, requestCode, flags, options, userId, topActivityRecord, activityInfo, launchModeFlags);
+    }
+
+    /** 1.11.2: is the activity that the task's root intent started still in the task (created, not finished)? */
+    private static boolean rootActivityAlive(TaskRecord task) {
+        Intent root = task.rootIntent;
+        if (root == null) return false;
+        synchronized (task.activities) {
+            for (ActivityRecord a : task.activities) {
+                if (a == null || a.finished || a.intent == null) continue;
+                if (a.intent == root || (ComponentUtils.intentFilterEquals(a.intent, root) && a.intent.getFlags() == root.getFlags())) {
+                    return processAlive(a);
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean processAlive(ActivityRecord r) {

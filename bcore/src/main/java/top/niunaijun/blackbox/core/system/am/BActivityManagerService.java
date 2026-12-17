@@ -351,11 +351,16 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         UserSpace userSpace = getOrCreateSpaceLocked(userId);
         synchronized (userSpace.mStack) {
             ActivityStack.sReuseTask.set(-1);
+            ActivityStack.sOutsideStart.set(Boolean.TRUE);
             // 1.11.1: start flags 0, not -1. -1 carried ActivityManager.START_FLAG_ONLY_IF_NEEDED into the system's
             // startActivity for a start into an existing task, and the system answered START_RETURN_INTENT_TO_CALLER
             // (result 1) without starting anything: an outside start of another screen of a running guest (first-run
             // screen, link, notification) only showed the task's old screen.
-            userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, 0, null);
+            try {
+                userSpace.mStack.startActivityLocked(userId, intent, null, null, null, -1, 0, null);
+            } finally {
+                ActivityStack.sOutsideStart.set(Boolean.FALSE);
+            }
             Integer t = ActivityStack.sReuseTask.get();
             return t == null ? -1 : t;
         }
