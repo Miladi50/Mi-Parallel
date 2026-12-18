@@ -1,0 +1,30 @@
+Mi Parallel · می پارالل
+Copyright (c) 2026 Milad. All rights reserved.
+
+Mi Parallel's UI design system (themes, appearance settings, motion, app lock, Persian/English) comes from Mi Cloner by
+the same author. Since 1.1.0 Mi Parallel contains no part of Mi Cloner's repackaging engine.
+
+Parallel-space runtime (modules bcore/, black-reflection/, black-compiler/), Apache-2.0:
+- NewBlackbox — https://github.com/ALEX5402/NewBlackbox, Apache-2.0, based on BlackBox by niunaijun
+  (https://github.com/FBlackBox/BlackBox, Copyright 2022 BlackBox, Apache-2.0). Adapted for Mi Parallel: remote log
+  upload (LogSender) and the main-process logcat dump disabled; crash-swallowing handlers removed (crashes are recorded
+  in files/space_logs and passed on to Android); host-wide property hooks made per-guest; HiddenApiBypass instead of
+  FreeReflection; install/launch stages written to SpaceLog; build moved to the Kotlin DSL / AGP 9.
+  Original copyright notices are kept in the adapted files.
+- Dobby (jmpews) — https://github.com/jmpews/Dobby, Apache-2.0 (bcore/src/main/cpp/Dobby).
+- xDL (HexHacking) — https://github.com/hexhacking/xDL, MIT (bcore/src/main/cpp/xdl).
+- AndroidHiddenApiBypass (LSPosed) — https://github.com/LSPosed/AndroidHiddenApiBypass, Apache-2.0 (dependency).
+- FreeReflection (tiann) — https://github.com/tiann/FreeReflection, MIT (dependency, fallback).
+- toml4j (moandjiezana) — https://github.com/mwanji/toml4j, MIT (dependency).
+- JavaPoet (Square) and Google AutoService — Apache-2.0 (annotation processor, build time only).
+
+App:
+- AndroidX, Jetpack Compose, Material 3 — Apache-2.0.
+- Haze (Chris Banes) — Apache-2.0. Accompanist — Apache-2.0.
+- Material Color Utilities (HCT colour math in app/.../engine/color) — Apache-2.0.
+- Material Symbols (icons) — Apache-2.0.
+- Vazirmatn font (Saber Rastikerdar) — SIL Open Font License 1.1 (app/src/main/assets/licenses/Vazirmatn-OFL.txt).
+
+Studied for docs/research-parallel.md, no code copied: VirtualApp / VirtualXposed (GPL-3.0), Island / Insular
+(Apache-2.0), Shelter (GPL-3.0), Parallel Space, Dual Space, Multiple Accounts, 2Accounts, Super Clone, Parallel U,
+App Cloner, Xiaomi Dual Apps / Second Space, Samsung Secure Folder / Dual Messenger, VMOS.

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cards_menu">منوی فضا</string>
+    <string name="cards_open_grid">نمایش به‌صورت شبکهٔ برنامه‌ها</string>
+    <string name="cards_show_less">نمایش کمتر</string>
+    <string name="cards_more">بیشتر</string>
+    <string name="cards_empty">هنوز برنامه‌ای نیست. برای آوردن برنامه به این فضا «افزودن» را بزنید.</string>
+    <string name="layout_title">چیدمان صفحهٔ اصلی</string>
+    <string name="layout_desc">صفحهٔ اصلی فضای موازی، فضاها و برنامه‌ها را چگونه نشان دهد.</string>
+    <string name="layout_grid">شبکهٔ برنامه‌ها</string>
+    <string name="layout_grid_sub">هر بار یک فضا، آیکن‌های بزرگ</string>
+    <string name="layout_cards">فضاها به‌صورت کارت</string>
+    <string name="layout_cards_sub">همهٔ فضاها در یک صفحه</string>
+    <string name="st_title">فضای ذخیره‌سازی</string>
+    <string name="st_summary">%1$s استفاده‌شده · حافظهٔ موقت %2$s</string>
+    <string name="st_measuring">در حال اندازه‌گیری…</string>
+    <string name="st_data">داده‌های برنامه</string>
+    <string name="st_cache">حافظهٔ موقت</string>
+    <string name="st_external">رسانه و بارگیری‌ها</string>
+    <string name="st_total">مجموع در این فضا</string>
+    <string name="st_cache_hint">پاک کردن حافظهٔ موقت، ورود به حساب، تنظیمات و فایل‌ها را نگه می‌دارد. برنامه پیش از آن متوقف می‌شود.</string>
+    <string name="st_clear_cache">پاک کردن حافظهٔ موقت</string>
+    <string name="st_cache_cleared">حافظهٔ موقت پاک شد · %1$s آزاد شد</string>
+    <string name="loc_presets">شهرها</string>
+    <string name="city_tehran">تهران</string>
+    <string name="city_mashhad">مشهد</string>
+    <string name="city_isfahan">اصفهان</string>
+    <string name="city_shiraz">شیراز</string>
+    <string name="city_tabriz">تبریز</string>
+    <string name="city_kish">کیش</string>
+    <string name="city_istanbul">استانبول</string>
+    <string name="city_dubai">دبی</string>
+    <string name="city_london">لندن</string>
+    <string name="city_paris">پاریس</string>
+    <string name="city_berlin">برلین</string>
+    <string name="city_newyork">نیویورک</string>
+    <string name="city_tokyo">توکیو</string>
+    <plurals name="cards_space_count">
+        <item quantity="one">%1$d فضا</item>
+        <item quantity="other">%1$d فضا</item>
+    </plurals>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mp_bg_channel">Apps that couldn\'t open</string>
+    <string name="mp_bg_channel_desc">An app in Mi Parallel tried to open while the phone blocked background pop-ups. Tap the notification to open it.</string>
+    <string name="mp_bg_title">Tap to open %1$s</string>
+    <string name="mp_bg_text">Blocked from opening in the background · %1$s</string>
+    <string name="mp_bg_text_long">%1$s (%2$s) tried to open a screen, but the phone blocks pop-ups from the background. Tap to open it now. To let it open by itself, allow \"Display pop-up windows while running in the background\" for Mi Parallel in Permission check.</string>
+    <string name="mp_bg_open">Open</string>
+    <string name="mp_bg_fix">Permission check</string>
+    <string name="mp_launch_opening">Opening %1$s</string>
+</resources>

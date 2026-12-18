@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <application android:name=".GuestApp" android:label="MP Guest Test" android:allowBackup="false">
+        <!-- 1.6: the launcher entry is an activity-alias, like Chrome (com.google.android.apps.chrome.Main) and
+             Firefox (org.mozilla.firefox.App). The disabled alias comes first, like Firefox's alternative icons:
+             the space must pick the enabled one and still open MainActivity. -->
+        <activity android:name=".MainActivity" android:exported="true" />
+        <activity-alias android:name=".AltLauncher" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Launcher" android:targetActivity=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <service android:name=".IsoService" android:isolatedProcess="true" android:process=":iso" android:exported="false" />
+        <activity android:name=".SecondActivity" android:exported="false" />
+        <service android:name=".EchoService" android:exported="false" />
+        <receiver android:name=".PingReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.miladi.mptest.guest.MPING" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.miladi.mptest.guest.MPING_DATA" />
+                <data android:scheme="mptest" />
+            </intent-filter>
+        </receiver>
+        <provider android:name=".EchoProvider" android:authorities="com.miladi.mptest.guest.echo" android:exported="false" />
+        <!-- 1.10: Chromium-style first run (PendingIntent sent by the first-run screen) and an account authenticator -->
+        <activity android:name=".FreHostActivity" android:exported="true" />
+        <activity android:name=".FreActivity" android:exported="false" />
+        <activity android:name=".FreDoneActivity" android:exported="false" />
+        <!-- 1.11.2: Chrome-style "Add account to device" (Settings.ACTION_ADD_ACCOUNT) and the authenticator's screen -->
+        <activity android:name=".AddAcctActivity" android:exported="true" />
+        <activity android:name=".AcctLoginActivity" android:exported="false" />
+        <service android:name=".MpAuthService" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/mp_authenticator" />
+        </service>
+        <!-- 1.11: background probes (PendingIntents, alarm, job) -->
+        <receiver android:name=".PendingProbe$PiReceiver" android:exported="false" />
+        <service android:name=".PendingProbe$PiService" android:exported="false" />
+        <service android:name=".PendingProbe$PiJobService" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- 1.12: notifications, background start, App info, share into / out of the space -->
+        <activity android:name=".NotifProbeActivity" android:exported="true" />
+        <activity android:name=".BgStartActivity" android:exported="true" />
+        <activity android:name=".SettingsProbeActivity" android:exported="true" />
+        <activity android:name=".ShareRecvActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ShareOutActivity" android:exported="true" />
+        <provider android:name=".ShareProvider" android:authorities="com.miladi.mptest.guest.share"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

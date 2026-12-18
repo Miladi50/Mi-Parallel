@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.12.0 (generated in session 16) -->
+<resources>
+    <string name="pc_title">بررسی دسترسی‌ها</string>
+    <string name="pc_intro">همه برنامه‌های همه فضاها با نام می پارالل اجرا می‌شوند، پس این‌ها دسترسی‌های خود می پارالل است. بدون آن‌ها برنامه‌های داخل فضا اعلان نمی‌دهند، در پس‌زمینه متوقف می‌شوند یا صفحه‌شان باز نمی‌شود.</string>
+    <string name="pc_settings_sub">اعلان، باتری، اجرای خودکار و پنجره‌های بازشو برای برنامه‌های داخل فضا</string>
+    <string name="pc_notif">اعلان‌ها</string>
+    <string name="pc_notif_why">هر اعلان برنامه‌های داخل فضا را می پارالل نمایش می‌دهد. اگر خاموش باشد هیچ برنامه‌ای در فضا اعلان نمی‌دهد.</string>
+    <string name="pc_battery">باتری بدون محدودیت</string>
+    <string name="pc_battery_why">صرفه‌جویی باتری پیام‌ها، هشدارها و کارهای پس‌زمینه همه برنامه‌های فضا را با هم عقب می‌اندازد.</string>
+    <string name="pc_autostart">اجرای خودکار (شیائومی)</string>
+    <string name="pc_autostart_why">بدون آن HyperOS برنامه‌های فضا را پس از خاموش شدن صفحه یا بستن از لیست اخیر متوقف می‌کند و پیام‌هایشان قطع می‌شود.</string>
+    <string name="pc_bgpopup">پنجره‌های بازشو از پس‌زمینه (شیائومی)</string>
+    <string name="pc_bgpopup_why">«نمایش پنجره‌های بازشو هنگام اجرا در پس‌زمینه»: اجازه می‌دهد برنامه داخل فضا برای تماس، هشدار یا زدن روی اعلان صفحه‌اش را باز کند.</string>
+    <string name="pc_overlay">نمایش روی برنامه‌های دیگر</string>
+    <string name="pc_overlay_why">برای حباب‌های گفتگو و پخش‌کننده‌های شناور برنامه‌های فضا، و باز شدن صفحه‌هایشان از پس‌زمینه.</string>
+    <string name="pc_storage">حافظه</string>
+    <string name="pc_storage_why">به برنامه‌های داخل فضا اجازه ذخیره و انتخاب عکس، دانلود و فایل روی گوشی را می‌دهد.</string>
+    <string name="pc_state_ok">مجاز</string>
+    <string name="pc_state_confirmed">بررسی شد</string>
+    <string name="pc_state_unknown">لطفاً بررسی کنید</string>
+    <string name="pc_state_missing">مجاز نیست</string>
+    <string name="pc_required">لازم</string>
+    <string name="pc_recommended">پیشنهادی</string>
+    <string name="pc_confirm">اجازه دادم</string>
+    <string name="pc_undo_confirm">هنوز نه</string>
+    <string name="pc_fix">درست کردن</string>
+    <string name="pc_allow">اجازه دادن</string>
+    <string name="pc_no_screen">این گوشی صفحه تنظیماتی برای آن ندارد. «اطلاعات برنامه» می پارالل را در تنظیمات گوشی باز کنید.</string>
+    <string name="pc_xiaomi_note">شیائومی اجازه نمی‌دهد وضعیت اجرای خودکار و پنجره‌های بازشو به‌درستی خوانده شود. پس از اجازه دادن، «اجازه دادم» را بزنید.</string>
+    <string name="nf_app_title">اعلان‌ها</string>
+    <string name="nf_app_on_sub">نمایش داده می‌شوند، با نام برنامه و فضا</string>
+    <string name="nf_app_off_sub">برای این برنامه در این فضا خاموش است</string>
+    <string name="nf_label_title">نام برنامه و فضا در اعلان‌ها</string>
+    <string name="nf_label_sub">«تلگرام · فضای ۲» را به اعلان‌ها اضافه می‌کند تا از برنامه‌های گوشی جدا شوند.</string>
+    <string name="share_title">ارسال به برنامه‌ای در می پارالل</string>
+    <string name="share_sub">برنامه و فضا را انتخاب کنید.</string>
+    <string name="share_opening">در حال باز کردن %1$s…</string>
+    <string name="share_none">هیچ برنامه‌ای در فضاهای شما این را نمی‌پذیرد. اول برنامه را به یک فضا اضافه کنید.</string>
+    <string name="share_failed">باز کردن برنامه در فضا ممکن نشد.</string>
+    <string name="share_add_apk_label">افزودن به می پارالل</string>
+    <string name="rp_ev_bg_start_blocked">باز شدن در پس‌زمینه مسدود شد</string>
+    <string name="rp_ev_notif_muted">اعلان نمایش داده نشد (بی‌صدا)</string>
+    <string name="rp_ev_notif_fix">اعلان اصلاح شد</string>
+    <string name="rp_ev_settings_route">تنظیمات برنامه در می پارالل باز شد</string>
+    <string name="rp_ev_share_into">به برنامه ارسال شد</string>
+    <string name="rp_ev_permission_fix">تنظیمات دسترسی باز شد</string>
+    <plurals name="pc_pending">
+        <item quantity="one">%1$d مورد مانده</item>
+        <item quantity="other">%1$d مورد مانده</item>
+    </plurals>
+</resources>

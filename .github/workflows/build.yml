@@ -1,0 +1,311 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, dev ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Create / update the GitHub Release for the current versionName'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        # Uses the SDK preinstalled on GitHub's Ubuntu runners ($ANDROID_HOME).
+        run: |
+          set +o pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          yes | "$SDKM" "platform-tools" "platforms;android-35" "platforms;android-37.2" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;29.0.13846066" > /dev/null || true
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk" || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        env:
+          MC_KEYSTORE_B64: ${{ secrets.MC_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$MC_KEYSTORE_B64" ]; then
+            echo "$MC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "MC_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "Release keystore found in repository secrets."
+          else
+            echo "::warning::No MC_KEYSTORE_B64 secret: the release APK will be signed with the debug key."
+          fi
+
+      - name: Assemble release
+        env:
+          MC_KEYSTORE_PASSWORD: ${{ secrets.MC_KEYSTORE_PASSWORD }}
+          MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
+          MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Rename and verify APK
+        id: apk
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then NAME="MiParallel-${GITHUB_REF_NAME}.apk"; else NAME="MiParallel-v${VER}-${GITHUB_SHA::7}.apk"; fi
+          SRC=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p out && cp "$SRC" "out/$NAME"
+          cp "$SRC" "out/MiParallel-v${VER}.apk"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "out/$NAME" || echo "::warning::apksigner verify failed"
+          unzip -l "out/$NAME" | grep -E "lib/.*[.]so" || true
+          sha256sum out/*.apk
+          ls -la out
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: out/${{ steps.apk.outputs.name }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.apk.outputs.version }}"
+          TAG="v$VER"
+          # Release body is intentionally empty (no changelog / What's New text published on GitHub).
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Mi Parallel $TAG" --notes ""
+          fi
+          gh release upload "$TAG" "out/MiParallel-v${VER}.apk" --clobber
+          gh release view "$TAG" --json url,assets -q '.url, (.assets[].browserDownloadUrl)'
+
+  # 1.1.0: emulator smoke test. Builds Mi Parallel for x86_64 (same code + same signing key as the release, only the
+  # native ABI differs), installs it with a tiny guest app built here and two F-Droid apps, adds them to the parallel
+  # space through the adb-only SpaceTestProvider, launches them and checks that the guest activity is on screen.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [ 30, 34, 35 ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          set +o pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          yes | "$SDKM" "platform-tools" "platforms;android-35" "platforms;android-37.2" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;29.0.13846066" > /dev/null || true
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        env:
+          MC_KEYSTORE_B64: ${{ secrets.MC_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$MC_KEYSTORE_B64" ]; then
+            echo "$MC_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "MC_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Mi Parallel (x86_64) and the test guest
+        env:
+          MC_KEYSTORE_PASSWORD: ${{ secrets.MC_KEYSTORE_PASSWORD }}
+          MC_KEY_ALIAS: ${{ secrets.MC_KEY_ALIAS }}
+          MC_KEY_PASSWORD: ${{ secrets.MC_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon -Pmp.abis=x86_64 :app:assembleRelease :testapp:assembleDebug :testsplit:assembleDebug
+          mkdir -p emu-apks
+          cp app/build/outputs/apk/release/*.apk emu-apks/miparallel.apk
+          cp testapp/build/outputs/apk/debug/*.apk emu-apks/guest.apk
+          cp testsplit/build/outputs/apk/debug/*.apk emu-apks/guest-split.apk
+          rm -f "$RUNNER_TEMP/release.p12"
+
+      - name: Download F-Droid test apps
+        run: |
+          for P in org.billthefarmer.editor org.fossify.notes; do
+            VC=$(curl -s "https://f-droid.org/api/v1/packages/$P" | python3 -c "import json,sys;print(json.load(sys.stdin)['suggestedVersionCode'])" || true)
+            [ -n "$VC" ] && curl -sfL -o "emu-apks/$P.apk" "https://f-droid.org/repo/${P}_${VC}.apk" || echo "::warning::could not download $P"
+          done
+          ls -la emu-apks
+
+      # 1.4 DIAGNOSTIC (non-gating): 724 (ir.sep.sesoot) is DexProtector-packed and ships an x86_64
+      # libdexprotector.so, so it can run on this emulator. Fetch it so emulator-test.sh can add it to the
+      # space and capture the exact native cause of the DexProtector JNI_OnLoad failure (or prove it launches).
+      # Never fails the build: if the mirror is down the diagnostic is simply skipped.
+      - name: Download 724 (DexProtector diagnostic, non-gating)
+        continue-on-error: true
+        run: |
+          curl -sfL -A "hark" --max-time 120 -o "emu-apks/724.apk" \
+            "https://dl.androidha.com/ir.sep.sesoot/Sesoot-AndroidHa.apk" \
+            && echo "724 downloaded: $(du -h emu-apks/724.apk | cut -f1)" \
+            || echo "::warning::could not download 724 (ir.sep.sesoot); DexProtector diagnostic will be skipped"
+          ls -la emu-apks
+
+      # 1.6: two real browsers for the in-space browser test: Firefox (GeckoView, Mozilla's x86_64 release build)
+      # and Cromite (open-source Chromium, x86_64 build from its GitHub releases).
+      - name: Download browsers (Firefox, Cromite)
+        continue-on-error: true
+        run: |
+          curl -sfL --max-time 300 -o emu-apks/firefox.apk \
+            "https://archive.mozilla.org/pub/fenix/releases/162.0/android/fenix-162.0-android-x86_64/fenix-162.0.multi.android-x86_64.apk" \
+            || echo "::warning::could not download Firefox"
+          CURL_URL=$(curl -s -H "Authorization: token ${{ github.token }}" https://api.github.com/repos/uazo/cromite/releases/latest \
+            | python3 -c "import json,sys;print([a['browser_download_url'] for a in json.load(sys.stdin)['assets'] if a['name']=='x64_ChromePublic.apk'][0])" || true)
+          [ -n "$CURL_URL" ] && curl -sfL --max-time 600 -o emu-apks/cromite.apk "$CURL_URL" || echo "::warning::could not download Cromite"
+          ls -la emu-apks
+
+      # 1.11: two more Chromium browsers, both from their makers' own public builds: Brave (GitHub releases,
+      # BraveMonox64.apk of the latest stable tag) and Chromium trunk (Google's chromium-browser-snapshots bucket,
+      # AndroidDesktop_x64 ChromePublic.apk — the newest Chromium code, close to Chrome Canary). Plus OCR, so the CI
+      # can check that the page really rendered (Chromium's web content is not in the accessibility tree).
+      - name: Download browsers (Brave, Chromium) + OCR
+        continue-on-error: true
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr imagemagick > /dev/null) || echo "::warning::no OCR"
+          BRAVE_URL=$(curl -s -H "Authorization: token ${{ github.token }}" "https://api.github.com/repos/brave/brave-browser/releases?per_page=100" \
+            | python3 -c "import json,sys
+          for r in json.load(sys.stdin):
+              if r['prerelease'] or r['draft']: continue
+              # 1.11.2: Brave publishes Nightly/Beta builds as non-prerelease GitHub releases too (v1.103.50 Nightly =
+              # com.brave.browser_nightly, which the harness skipped as not downloaded); take stable (name Release v...) only
+              if not (r.get('name') or '').strip().lower().startswith('release'): continue
+              a=[x['browser_download_url'] for x in r['assets'] if x['name']=='BraveMonox64.apk']
+              if a: print(a[0]); break" || true)
+          echo "Brave: $BRAVE_URL"
+          [ -n "$BRAVE_URL" ] && curl -sfL --max-time 900 -o emu-apks/brave.apk "$BRAVE_URL" || echo "::warning::could not download Brave"
+          # 1.11.1: pinned trunk revision. LAST_CHANGE moves several times an hour, so two runs of the same commit tested
+          #         different Chromium builds; the gate needs the same browser every run. Bump deliberately.
+          REV=1775543
+          curl -sfI "https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/$REV/chrome-android-desktop.zip" > /dev/null \
+            || REV=$(curl -s https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/LAST_CHANGE || true)
+          echo "Chromium snapshot: $REV"
+          if [ -n "$REV" ]; then
+            curl -sfL --max-time 900 -o /tmp/chromium.zip "https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/$REV/chrome-android-desktop.zip" \
+              && unzip -j -o /tmp/chromium.zip 'chrome-android-desktop/apks/ChromePublic.apk' -d /tmp/chromium && mv /tmp/chromium/ChromePublic.apk emu-apks/chromium.apk \
+              || echo "::warning::could not download Chromium"
+            rm -f /tmp/chromium.zip
+          fi
+          ls -la emu-apks; df -h . | tail -1
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run smoke test on the emulator (API ${{ matrix.api }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disk-size: 14G
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/emulator-test.sh emu-apks emu-out-${{ matrix.api }}
+
+      - name: Upload emulator results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-api${{ matrix.api }}
+          path: emu-out-${{ matrix.api }}
+
+  # 1.12 (informational, never fails the run): Google Play emulator image (Play Store + Play services on the phone).
+  # Google Play services added to a space must stay up; FCM delivery needs a Firebase test project (not set up).
+  emulator-play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          set +o pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          yes | "$SDKM" "platform-tools" "platforms;android-35" "platforms;android-37.2" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;29.0.13846066" > /dev/null || true
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Mi Parallel (x86_64)
+        run: |
+          ./gradlew --no-daemon -Pmp.abis=x86_64 :app:assembleRelease
+          mkdir -p emu-apks && cp app/build/outputs/apk/release/*.apk emu-apks/miparallel.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Google Play image (API 34, informational)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis_playstore
+          force-avd-creation: false
+          disk-size: 8G
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash .github/scripts/play-info.sh emu-apks/miparallel.apk emu-out-play
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-play-api34
+          path: emu-out-play

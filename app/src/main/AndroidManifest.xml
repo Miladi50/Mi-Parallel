@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- "Add apps" lists the phone's apps; the parallel space reads their installed APKs in place. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <!-- Only Mi Parallel's own update check (api.github.com/repos/Miladi50/Mi-Parallel) and the APK download,
+         plus network access for the apps running in the parallel space. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 1.12 Permission check: "Unrestricted battery" for the apps in the space (one uid for all of them). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <application
+        android:name=".MiParallelApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:localeConfig="@xml/locales_config"
+        android:largeHeap="true"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@style/Theme.MiParallel"
+        tools:targetApi="35">
+
+        <activity
+            android:name=".MainActivity"
+            android:theme="@style/Theme.MiParallel.Starting"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with Mi Parallel" for an APK: adds it to the parallel space without installing it on the phone. -->
+            <intent-filter android:label="@string/share_add_apk_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_add_apk_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <!-- 1.12: a page of Mi Parallel opened by the engine: an app's own "App info" inside the space (open=app),
+                 Permission check from the "Tap to open" notification (open=permissions). -->
+            <intent-filter>
+                <action android:name="${applicationId}.action.OPEN_PAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!-- Logs: "Share report" hands the report file to the chosen app; self-update hands the APK to the installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diag_paths" />
+        </provider>
+
+        <!-- adb-only test hook (CI emulator smoke test); rejects every caller except the shell / root uid. -->
+        <provider
+            android:name=".space.SpaceTestProvider"
+            android:authorities="com.milad.miparallel.spacetest"
+            android:exported="true" />
+
+        <!-- Opens an app inside its parallel space (grid, home-screen shortcuts): app lock + launch splash. -->
+        <activity
+            android:name=".space.SpaceLaunchActivity"
+            android:exported="false"
+            android:theme="@style/Theme.MiParallel.Launch"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="com.milad.miparallel.space.LAUNCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 1.12: "Share to an app in Mi Parallel": picks the app × space that gets the shared text / files. -->
+        <activity
+            android:name="com.milad.micloner.share.ShareIntoSpaceActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.MiParallel.Share"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Self-update: PackageInstaller session status (starts the system confirmation). -->
+        <receiver
+            android:name=".core.update.SelfUpdater$StatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.milad.miparallel.UPDATE_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Per-app language on Android 12 and older. -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data android:name="autoStoreLocales" android:value="true" />
+        </service>
+    </application>
+</manifest>

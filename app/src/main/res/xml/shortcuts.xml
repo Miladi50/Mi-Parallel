@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Mi Parallel icon. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="from_apk" android:enabled="true" android:icon="@drawable/sc_upload_file"
+        android:shortcutShortLabel="@string/sc_from_apk" android:shortcutLongLabel="@string/sc_from_apk">
+        <intent android:action="com.milad.miparallel.SHORTCUT" android:targetPackage="com.milad.miparallel" android:targetClass="com.milad.micloner.MainActivity">
+            <extra android:name="open" android:value="pick_apk" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="logs" android:enabled="true" android:icon="@drawable/sc_bug_report"
+        android:shortcutShortLabel="@string/sc_logs" android:shortcutLongLabel="@string/sc_logs">
+        <intent android:action="com.milad.miparallel.SHORTCUT" android:targetPackage="com.milad.miparallel" android:targetClass="com.milad.micloner.MainActivity">
+            <extra android:name="open" android:value="logs" />
+        </intent>
+    </shortcut>
+</shortcuts>

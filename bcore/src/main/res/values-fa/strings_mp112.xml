@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mp_bg_channel">برنامه‌هایی که باز نشدند</string>
+    <string name="mp_bg_channel_desc">برنامه‌ای در می پارالل خواست باز شود ولی گوشی باز شدن پنجره در پس‌زمینه را مسدود کرد. برای باز کردنش روی اعلان بزنید.</string>
+    <string name="mp_bg_title">برای باز کردن %1$s بزنید</string>
+    <string name="mp_bg_text">باز شدن در پس‌زمینه مسدود شد · %1$s</string>
+    <string name="mp_bg_text_long">%1$s (%2$s) خواست صفحه‌ای را باز کند، ولی گوشی باز شدن پنجره از پس‌زمینه را مسدود می‌کند. برای باز کردنش بزنید. برای این‌که خودش باز شود، در «بررسی دسترسی‌ها» اجازه «نمایش پنجره‌های بازشو هنگام اجرا در پس‌زمینه» را به می پارالل بدهید.</string>
+    <string name="mp_bg_open">باز کردن</string>
+    <string name="mp_bg_fix">بررسی دسترسی‌ها</string>
+    <string name="mp_launch_opening">در حال باز کردن %1$s</string>
+</resources>

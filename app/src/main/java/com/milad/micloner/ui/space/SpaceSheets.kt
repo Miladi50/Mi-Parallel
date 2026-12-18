@@ -1,0 +1,749 @@
+package com.milad.micloner.ui.space
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import top.niunaijun.blackbox.utils.SpaceLog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.milad.micloner.R
+import com.milad.micloner.space.SpaceApp
+import com.milad.micloner.space.SpaceEngine
+import com.milad.micloner.space.SpaceInfo
+import com.milad.micloner.space.SpaceStore
+import com.milad.micloner.space.DeviceCatalog
+import com.milad.micloner.ui.LocalGraph
+import com.milad.micloner.ui.components.AppIcon
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** "+": pick phone apps (multi-select) or an APK file and add them to the space. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onStarted: () -> Unit) {
+    val context = LocalContext.current
+    val graph = LocalGraph.current
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val installed by graph.apps.apps.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var showSystem by remember { mutableStateOf(false) }
+    val picked = remember { mutableStateListOf<String>() }
+    val launchable by produceState<Set<String>?>(null, installed) {
+        value = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            @Suppress("DEPRECATION")
+            runCatching { pm.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.toSet() }.getOrDefault(emptySet())
+        }
+    }
+    val list = remember(installed, launchable, query, showSystem) {
+        installed.orEmpty().asSequence()
+            .filter { it.packageName != context.packageName }
+            .filter { launchable?.contains(it.packageName) != false }
+            .filter { showSystem || !it.isSystem }
+            .filter { query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true) }
+            .sortedBy { it.label.lowercase() }.toList()
+    }
+    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        onStarted()
+        onDismiss()
+        // Run on the durable app scope, never the sheet's composition scope: dismissing the sheet
+        // cancels rememberCoroutineScope(), which would silently drop the copy + enqueue.
+        graph.scope.launch {
+            val f = withContext(Dispatchers.IO) { com.milad.micloner.ui.copyApk(context, uri) }
+            if (f == null) {
+                SpaceLog.e("install_failed", uri.toString(), space.id, "could not read picked APK", RuntimeException("copyApk returned null"))
+                withContext(Dispatchers.Main) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show() }
+                return@launch
+            }
+            store.queue.enqueueApk(f, space.id)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 20.dp)) {
+            Text(stringResource(R.string.space_add_to, spaceTitle(space)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.space_add_hint), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.space_search)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ms_search), null) },
+                shape = CircleShape,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = showSystem, onClick = { showSystem = !showSystem }, label = { Text(stringResource(R.string.space_show_system)) })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = false, onClick = {
+                    apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                }, label = { Text(stringResource(R.string.space_from_apk)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ms_upload_file), null, Modifier.size(18.dp)) })
+            }
+            Spacer(Modifier.height(4.dp))
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(list, key = { it.packageName }) { a ->
+                    val already = store.isAdded(a.packageName, space.id)
+                    val sel = a.packageName in picked
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = !already) { if (sel) picked.remove(a.packageName) else picked.add(a.packageName) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(a.packageName, 40.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (already) stringResource(R.string.space_already_added) else (a.versionName ?: a.packageName),
+                                style = MaterialTheme.typography.bodySmall, color = if (already) c.primary else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (already) Icon(painterResource(R.drawable.ms_check), null, tint = c.primary)
+                        else Checkbox(checked = sel, onCheckedChange = { if (it) picked.add(a.packageName) else picked.remove(a.packageName) })
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    val todo = picked.toList()
+                    if (todo.isEmpty()) return@Button
+                    val labels = installed.orEmpty().associate { it.packageName to it.label }
+                    // Enqueue placeholder jobs synchronously so the progress sheet always shows a ring for
+                    // every tap, then fill icons on the durable app scope. Doing the whole thing on the
+                    // sheet's rememberCoroutineScope() meant a quick dismiss cancelled it: tap, nothing added.
+                    store.queue.enqueueInstalled(todo.map { pkg -> Triple(pkg, labels[pkg] ?: pkg, null as Bitmap?) }, space.id)
+                    onStarted()
+                    onDismiss()
+                    graph.scope.launch {
+                        val icons = withContext(Dispatchers.IO) { todo.associateWith { pkg -> graph.apps.iconBitmap(pkg, 144) } }
+                        store.queue.setIcons(space.id, icons)
+                    }
+                },
+                enabled = picked.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).navigationBarsPadding(),
+                shape = CircleShape,
+            ) {
+                Text(
+                    if (picked.isEmpty()) stringResource(R.string.space_add_apps)
+                    else androidx.compose.ui.res.pluralStringResource(R.plurals.space_add_n, picked.size, picked.size)
+                )
+            }
+        }
+    }
+}
+
+/** Long-press on an app in the space. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit, onSelectMode: () -> Unit = {}) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val space = spaces.firstOrNull { it.id == app.userId }
+    val spaceName = space?.let { spaceTitle(it) }
+    var rename by remember { mutableStateOf(false) }
+    var location by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    var antiDetect by remember(app.packageName) { mutableStateOf(store.isAntiDetect(app.packageName)) }
+    var deviceProfile by remember(app.packageName) { mutableStateOf(store.deviceProfile(app.packageName)) }
+    var profilePicker by remember { mutableStateOf(false) }
+    var notifOn by remember(app.key) { mutableStateOf(store.notificationsOn(app)) }
+    // 1.11: storage used by the app in this space (computed off the main thread when the sheet opens)
+    var storage by remember(app.key) { mutableStateOf<com.milad.micloner.space.SpaceStore.AppStorage?>(null) }
+    var storageDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(app.key) { storage = store.storageOf(app) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val bmp = app.icon
+                if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(app.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(spaceName, app.versionName, app.packageName).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 4) {
+                Action(R.drawable.ms_play_arrow, R.string.space_open, Modifier.weight(1f)) { onDismiss(); launchInSpace(context, store, app) }
+                Action(R.drawable.ms_home, R.string.space_shortcut, Modifier.weight(1f)) {
+                    val ok = store.pinShortcut(app, spaceName)
+                    Toast.makeText(context, if (ok) R.string.space_shortcut_done else R.string.space_shortcut_unsupported, Toast.LENGTH_SHORT).show()
+                }
+                Action(if (app.locked) R.drawable.ms_lock_open else R.drawable.ms_lock, if (app.locked) R.string.space_unlock else R.string.space_lock, Modifier.weight(1f)) {
+                    scope.launch { store.setLocked(app, !app.locked) }; onDismiss()
+                }
+                Action(R.drawable.ms_edit, R.string.space_rename, Modifier.weight(1f)) { rename = true }
+            }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.5f))
+            OptionRow(if (app.hidden) R.drawable.ms_visibility else R.drawable.ms_visibility_off, stringResource(if (app.hidden) R.string.space_unhide else R.string.space_hide), stringResource(R.string.space_hide_sub)) {
+                scope.launch { store.setHidden(app, !app.hidden) }; onDismiss()
+            }
+            SwitchLine(R.drawable.ms_lock, stringResource(R.string.space_antidetect), stringResource(R.string.space_antidetect_sub), antiDetect) { on ->
+                antiDetect = on
+                scope.launch { store.setAntiDetect(app, on) }
+                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
+            }
+            // 1.12: notifications of this app in this space on/off (Multi Cloner's "notification management")
+            SwitchLine(R.drawable.ms_notifications, stringResource(R.string.nf_app_title),
+                stringResource(if (notifOn) R.string.nf_app_on_sub else R.string.nf_app_off_sub), notifOn) { on ->
+                notifOn = on
+                store.setNotificationsOn(app, on)
+            }
+            OptionRow(R.drawable.ms_public, stringResource(R.string.space_device_profile),
+                store.profileNameOf(deviceProfile) ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
+            OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_location),
+                app.fakeLocation?.let { "%.5f, %.5f".format(java.util.Locale.US, it.first, it.second) } ?: stringResource(R.string.space_fake_location_off)) { location = true }
+            OptionRow(R.drawable.ms_folder_open, stringResource(R.string.st_title),
+                storage?.let { stringResource(R.string.st_summary, fmtBytes(it.total), fmtBytes(it.cache)) } ?: stringResource(R.string.st_measuring)) { storageDialog = true }
+            OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_stop), stringResource(R.string.space_stop_sub)) {
+                scope.launch { store.stop(app) }; Toast.makeText(context, R.string.space_stopped, Toast.LENGTH_SHORT).show(); onDismiss()
+            }
+            OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear), stringResource(R.string.space_clear_sub)) { confirm = "clear" }
+            OptionRow(R.drawable.ms_restart_alt, stringResource(R.string.space_reset), stringResource(R.string.space_reset_sub), danger = true) { confirm = "reset" }
+            OptionRow(R.drawable.ms_checklist, stringResource(R.string.space_select_more), stringResource(R.string.space_select_count, 1)) { onDismiss(); onSelectMode() }
+            OptionRow(R.drawable.ms_description, stringResource(R.string.logs_view), stringResource(R.string.space_logs_sub)) { onViewLog() }
+            OptionRow(R.drawable.ms_delete, stringResource(R.string.space_remove), stringResource(R.string.space_remove_sub), danger = true) { confirm = "remove" }
+        }
+    }
+
+    if (rename) NameDialog(stringResource(R.string.space_rename), app.title, onDismiss = { rename = false }) { n ->
+        rename = false; scope.launch { store.rename(app, n.takeIf { it != app.label }) }; onDismiss()
+    }
+    if (profilePicker) {
+        DevicePickerSheet(
+            current = deviceProfile,
+            onDismiss = { profilePicker = false },
+            onPick = { model ->
+                profilePicker = false
+                val id = model?.let { DeviceCatalog.spec(app.packageName, it) } ?: "off"
+                deviceProfile = id
+                store.launchDetached { store.setDeviceProfile(app, id) }
+                Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    if (storageDialog) {
+        val st = storage
+        AlertDialog(
+            onDismissRequest = { storageDialog = false },
+            icon = { Icon(painterResource(R.drawable.ms_folder_open), null) },
+            title = { Text(stringResource(R.string.st_title)) },
+            text = {
+                Column {
+                    Text(app.title, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(10.dp))
+                    StorageLine(stringResource(R.string.st_data), st?.let { fmtBytes(it.data - it.cache) })
+                    StorageLine(stringResource(R.string.st_cache), st?.let { fmtBytes(it.cache) })
+                    StorageLine(stringResource(R.string.st_external), st?.let { fmtBytes(it.external) })
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+                    StorageLine(stringResource(R.string.st_total), st?.let { fmtBytes(it.total) }, bold = true)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.st_cache_hint), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = (st?.cache ?: 0L) > 0L, onClick = {
+                    storageDialog = false
+                    store.launchDetached {
+                        val freed = store.clearCache(app)
+                        Toast.makeText(context, context.getString(R.string.st_cache_cleared, fmtBytes(freed)), Toast.LENGTH_SHORT).show()
+                        storage = store.storageOf(app)
+                    }
+                }) { Text(stringResource(R.string.st_clear_cache)) }
+            },
+            dismissButton = { TextButton(onClick = { storageDialog = false }) { Text(stringResource(R.string.launch_close)) } },
+        )
+    }
+    if (location) LocationDialog(app.fakeLocation, onDismiss = { location = false }) { ll ->
+        location = false; scope.launch { store.setFakeLocation(app, ll) }; onDismiss()
+    }
+    confirm?.let { what ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = {
+                Text(when (what) {
+                    "clear" -> stringResource(R.string.space_clear)
+                    "reset" -> stringResource(R.string.space_reset_title, app.title)
+                    else -> stringResource(R.string.space_remove)
+                })
+            },
+            text = {
+                Text(when (what) {
+                    "clear" -> stringResource(R.string.space_clear_confirm, app.title)
+                    "reset" -> stringResource(R.string.space_reset_body)
+                    else -> stringResource(R.string.space_remove_confirm, app.title)
+                })
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    scope.launch {
+                        when (what) {
+                            "clear" -> store.clearData(app)
+                            "reset" -> store.launchDetached {
+                                store.resetToFactory(app)
+                                Toast.makeText(context.applicationContext, context.getString(R.string.space_reset_done, app.title), Toast.LENGTH_LONG).show()
+                            }
+                            else -> store.remove(app)
+                        }
+                    }
+                    onDismiss()
+                }) {
+                    Text(when (what) {
+                        "clear" -> stringResource(R.string.space_clear)
+                        "reset" -> stringResource(R.string.space_reset_go)
+                        else -> stringResource(R.string.space_remove)
+                    }, color = c.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun Action(icon: Int, label: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).background(c.surfaceContainerHigh).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(painterResource(icon), null, tint = c.primary, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun OptionRow(icon: Int, title: String, sub: String?, danger: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = if (danger) c.error else c.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) c.error else c.onSurface)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { onOk(text.trim()) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.space_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun LocationDialog(current: Pair<Double, Double>?, onDismiss: () -> Unit, onOk: (Pair<Double, Double>?) -> Unit) {
+    var lat by remember { mutableStateOf(current?.first?.toString() ?: "") }
+    var lng by remember { mutableStateOf(current?.second?.toString() ?: "") }
+    val la = lat.trim().replace('٫', '.').toDoubleOrNull()
+    val ln = lng.trim().replace('٫', '.').toDoubleOrNull()
+    val valid = la != null && ln != null && la in -90.0..90.0 && ln in -180.0..180.0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.space_fake_location)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.space_fake_location_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                // 1.11: one-tap cities; a "lat, lng" pair pasted into either field (as copied from a map) is split
+                Text(stringResource(R.string.loc_presets), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(LOCATION_PRESETS.size) { i ->
+                        val p = LOCATION_PRESETS[i]
+                        val picked = la == p.lat && ln == p.lng
+                        androidx.compose.material3.FilterChip(
+                            selected = picked,
+                            onClick = { lat = p.lat.toString(); lng = p.lng.toString() },
+                            label = { Text(stringResource(p.name)) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(lat, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lat = v } }, label = { Text(stringResource(R.string.space_latitude)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(lng, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lng = v } }, label = { Text(stringResource(R.string.space_longitude)) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { onOk(la!! to ln!!) }, enabled = valid) { Text(stringResource(R.string.space_ok)) } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onOk(null) }) { Text(stringResource(R.string.space_fake_location_clear)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+    )
+}
+
+/** Settings of one space plus the engine switches shared by all spaces. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmResetSpace by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences(SpaceEngine.PREFS, android.content.Context.MODE_PRIVATE) }
+    var rename by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var hideRoot by remember { mutableStateOf(prefs.getBoolean("hide_root", false)) }
+    var screenshots by remember { mutableStateOf(prefs.getBoolean("allow_screenshots", false)) }
+    var keepAlive by remember { mutableStateOf(prefs.getBoolean("keep_alive", true)) }
+    var gms by remember { mutableStateOf(store.gmsInstalled(space.id)) }
+    var notifLabel by remember { mutableStateOf(store.notificationLabel) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            Text(spaceTitle(space), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.space_settings_sub), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(14.dp))
+            Text(stringResource(R.string.space_color), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            // 1.3: one horizontal row the user scrolls sideways through, instead of a tall grid of swatches.
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                itemsIndexed(SpacePalette) { i, col ->
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(col).clickable { scope.launch { store.recolorSpace(space.id, i) } },
+                        contentAlignment = Alignment.Center,
+                    ) { if (space.color == i) Icon(painterResource(R.drawable.ms_check), null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OptionRow(R.drawable.ms_edit, stringResource(R.string.space_rename_space), null) { rename = true }
+            if (store.gmsSupported) {
+                SwitchLine(R.drawable.ms_public, stringResource(R.string.space_gms), stringResource(R.string.space_gms_sub), gms) { on ->
+                    scope.launch {
+                        val reason = if (on) store.installGms(space.id) else store.removeGms(space.id)
+                        gms = store.gmsInstalled(space.id)
+                        if (reason != null) Toast.makeText(context, context.getString(R.string.space_gms_failed_reason, reason), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            Text(stringResource(R.string.space_engine_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            SwitchLine(R.drawable.ms_bolt, stringResource(R.string.space_keep_alive), stringResource(R.string.space_keep_alive_sub), keepAlive) { keepAlive = it; prefs.edit().putBoolean("keep_alive", it).apply() }
+            SwitchLine(R.drawable.ms_notifications, stringResource(R.string.nf_label_title), stringResource(R.string.nf_label_sub), notifLabel) { notifLabel = it; store.notificationLabel = it }
+            SwitchLine(R.drawable.ms_screenshot_monitor, stringResource(R.string.space_screenshots), stringResource(R.string.space_screenshots_sub), screenshots) { screenshots = it; prefs.edit().putBoolean("allow_screenshots", it).apply() }
+            SwitchLine(R.drawable.ms_shield, stringResource(R.string.space_hide_root), stringResource(R.string.space_hide_root_sub), hideRoot) { hideRoot = it; prefs.edit().putBoolean("hide_root", it).apply() }
+            if (Build.VERSION.SDK_INT >= 30) {
+                OptionRow(R.drawable.ms_folder_open, stringResource(R.string.space_files_access), stringResource(R.string.space_files_access_sub)) {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+            Text(stringResource(R.string.space_restart_note), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            // 1.5: lock every app in this space behind the PIN in one go.
+            OptionRow(R.drawable.ms_lock, stringResource(R.string.space_lock_all), stringResource(R.string.space_lock_all_sub)) {
+                scope.launch {
+                    val apps = store.apps.value?.get(space.id).orEmpty()
+                    val n = store.lockAll(apps)
+                    Toast.makeText(context, context.getString(R.string.space_lock_all_done, n), Toast.LENGTH_SHORT).show()
+                }
+            }
+            // 1.5: empty every app in this space in one go, without removing any of them.
+            OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear_all), stringResource(R.string.space_clear_all_sub), danger = true) { confirmClearAll = true }
+            // 1.10: the per-app "Reset to factory" (data + accounts) for every app in this space at once.
+            OptionRow(R.drawable.ms_restart_alt, stringResource(R.string.space_reset_space), stringResource(R.string.space_reset_space_sub), danger = true) {
+                if (store.apps.value?.get(space.id).isNullOrEmpty()) Toast.makeText(context, R.string.space_reset_space_empty, Toast.LENGTH_SHORT).show()
+                else confirmResetSpace = true
+            }
+            OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
+        }
+    }
+    if (confirmClearAll) {
+        val apps = store.apps.collectAsState().value?.get(space.id).orEmpty()
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            icon = { Icon(painterResource(R.drawable.ms_cleaning_services), null, tint = c.error) },
+            title = { Text(stringResource(R.string.space_group_clear_title, apps.size)) },
+            text = { Text(stringResource(R.string.space_group_clear_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearAll = false
+                    store.launchDetached {
+                        val n = store.clearAll(apps)
+                        Toast.makeText(context.applicationContext, context.getString(R.string.space_group_cleared, n), Toast.LENGTH_SHORT).show()
+                    }
+                    onDismiss()
+                }) { Text(stringResource(R.string.space_group_clear), color = c.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearAll = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (confirmResetSpace) {
+        val count = store.apps.collectAsState().value?.get(space.id).orEmpty().size
+        AlertDialog(
+            onDismissRequest = { confirmResetSpace = false },
+            icon = { Icon(painterResource(R.drawable.ms_restart_alt), null, tint = c.error) },
+            title = { Text(stringResource(R.string.space_reset_space_title, spaceTitle(space))) },
+            text = { Text(stringResource(R.string.space_reset_space_body, count)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetSpace = false
+                    // app scope: the sheet closes now; progress and the result show on the space screen
+                    store.launchDetached { store.resetSpace(space.id) }
+                    onDismiss()
+                }) { Text(stringResource(R.string.space_reset_space_go), color = c.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmResetSpace = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (rename) NameDialog(stringResource(R.string.space_rename_space), spaceTitle(space), onDismiss = { rename = false }) { n ->
+        rename = false; scope.launch { store.renameSpace(space.id, n) }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete)) },
+        text = { Text(stringResource(R.string.space_delete_confirm, spaceTitle(space))) },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; onDismiss(); scope.launch { store.deleteSpace(space.id) } }) { Text(stringResource(R.string.space_delete_go), color = c.error) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun SwitchLine(icon: Int, title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onChange(!checked) }.padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = c.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Per-app progress of the add queue: icon, stage, progress; success / failure with "View log"; retry. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AddProgressSheet(store: SpaceStore, onDismiss: () -> Unit, onViewLog: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val jobs by store.queue.jobs.collectAsState()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+            val active = jobs.count { !it.stage.finished }
+            Text(stringResource(if (active > 0) R.string.queue_title_running else R.string.queue_title_done), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                stringResource(R.string.queue_summary, jobs.count { it.stage == com.milad.micloner.space.AddStage.DONE }, jobs.size),
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (jobs.isEmpty()) Text(stringResource(R.string.queue_empty), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(jobs, key = { it.id }) { j -> JobRow(j, onViewLog = { onViewLog(j.packageName) }, onRetry = { store.queue.retry(j) }, onOpen = {
+                    onDismiss(); runCatching { context.startActivity(store.launchIntent(j.packageName, j.userId)) }
+                }) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (jobs.any { it.stage.finished }) TextButton(onClick = { store.queue.clearFinished(); if (store.queue.jobs.value.isEmpty()) onDismiss() }) { Text(stringResource(R.string.queue_clear)) }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onDismiss, shape = CircleShape) { Text(stringResource(if (active > 0) R.string.queue_background else R.string.space_ok)) }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun JobRow(j: com.milad.micloner.space.AddJob, onViewLog: () -> Unit, onRetry: () -> Unit, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val st = j.stage
+    val anim by androidx.compose.animation.core.animateFloatAsState(st.progress, label = "jp")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainerHigh).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val b = j.icon
+            if (b != null) Image(b.asImageBitmap(), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+            else Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceContainerHighest))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(j.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stageText(st) + if (st == com.milad.micloner.space.AddStage.DONE && j.finishedAt > j.startedAt && j.startedAt > 0) " · " + "%.1f s".format(java.util.Locale.US, (j.finishedAt - j.startedAt) / 1000f) else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (st) { com.milad.micloner.space.AddStage.FAILED -> c.error; com.milad.micloner.space.AddStage.DONE -> c.primary; else -> c.onSurfaceVariant },
+                )
+            }
+            when (st) {
+                com.milad.micloner.space.AddStage.DONE -> Icon(painterResource(R.drawable.ms_check), null, tint = c.primary)
+                com.milad.micloner.space.AddStage.FAILED -> Icon(painterResource(R.drawable.ms_warning), null, tint = c.error)
+                else -> {}
+            }
+        }
+        if (!st.finished) {
+            Spacer(Modifier.height(10.dp))
+            if (st == com.milad.micloner.space.AddStage.WAITING) androidx.compose.material3.LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth())
+            else androidx.compose.material3.LinearWavyProgressIndicator(progress = { anim }, modifier = Modifier.fillMaxWidth())
+        }
+        if (st == com.milad.micloner.space.AddStage.FAILED) {
+            j.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.launch_retry)) }
+                TextButton(onClick = onViewLog) { Text(stringResource(R.string.logs_view)) }
+            }
+        }
+        if (st == com.milad.micloner.space.AddStage.DONE) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onOpen) { Text(stringResource(R.string.space_open)) } }
+        }
+    }
+}
+
+@Composable
+private fun stageText(s: com.milad.micloner.space.AddStage): String = stringResource(when (s) {
+    com.milad.micloner.space.AddStage.WAITING -> R.string.stage_waiting
+    com.milad.micloner.space.AddStage.PREPARING -> R.string.stage_preparing
+    com.milad.micloner.space.AddStage.VERIFY -> R.string.stage_verify
+    com.milad.micloner.space.AddStage.COPY -> R.string.stage_copy
+    com.milad.micloner.space.AddStage.REGISTER -> R.string.stage_register
+    com.milad.micloner.space.AddStage.DONE -> R.string.stage_done
+    com.milad.micloner.space.AddStage.FAILED -> R.string.stage_failed
+})
+
+
+/** 1.11: city shortcuts for the fake location (centre coordinates). */
+private data class LocPreset(val name: Int, val lat: Double, val lng: Double)
+
+private val LOCATION_PRESETS = listOf(
+    LocPreset(R.string.city_tehran, 35.6892, 51.3890),
+    LocPreset(R.string.city_mashhad, 36.2972, 59.6067),
+    LocPreset(R.string.city_isfahan, 32.6539, 51.6660),
+    LocPreset(R.string.city_shiraz, 29.5918, 52.5837),
+    LocPreset(R.string.city_tabriz, 38.0800, 46.2919),
+    LocPreset(R.string.city_kish, 26.5326, 53.9802),
+    LocPreset(R.string.city_istanbul, 41.0082, 28.9784),
+    LocPreset(R.string.city_dubai, 25.2048, 55.2708),
+    LocPreset(R.string.city_london, 51.5074, -0.1278),
+    LocPreset(R.string.city_paris, 48.8566, 2.3522),
+    LocPreset(R.string.city_berlin, 52.5200, 13.4050),
+    LocPreset(R.string.city_newyork, 40.7128, -74.0060),
+    LocPreset(R.string.city_tokyo, 35.6762, 139.6503),
+)
+
+/** "35.68, 51.38" / "35.68,51.38" / "geo:35.68,51.38" / "…@35.68,51.38,15z" -> the two numbers, else null. */
+private fun splitPair(v: String): Pair<String, String>? {
+    val m = Regex("(-?\\d{1,3}(?:[.٫]\\d+)?)\\s*[,،]\\s*(-?\\d{1,3}(?:[.٫]\\d+)?)").find(v) ?: return null
+    if (!v.contains(',') && !v.contains('،')) return null
+    return m.groupValues[1].replace('٫', '.') to m.groupValues[2].replace('٫', '.')
+}
+
+fun fmtBytes(b: Long): String {
+    val u = arrayOf("B", "KB", "MB", "GB")
+    var v = b.toDouble(); var i = 0
+    while (v >= 1024 && i < u.size - 1) { v /= 1024; i++ }
+    return "\u2066" + (if (i == 0) "${b} B" else String.format(java.util.Locale.US, "%.1f %s", v, u[i])) + "\u2069"
+}
+
+@Composable
+private fun StorageLine(label: String, value: String?, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+        Text(value ?: "…", style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}

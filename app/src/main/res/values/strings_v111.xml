@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cards_menu">Space menu</string>
+    <string name="cards_open_grid">Open as app grid</string>
+    <string name="cards_show_less">Show less</string>
+    <string name="cards_more">More</string>
+    <string name="cards_empty">No apps yet. Tap Add to bring apps into this space.</string>
+    <string name="layout_title">Home layout</string>
+    <string name="layout_desc">How the parallel space home shows your spaces and apps.</string>
+    <string name="layout_grid">App grid</string>
+    <string name="layout_grid_sub">One space at a time, big icons</string>
+    <string name="layout_cards">Spaces as cards</string>
+    <string name="layout_cards_sub">Every space on one page</string>
+    <string name="st_title">Storage</string>
+    <string name="st_summary">%1$s used · cache %2$s</string>
+    <string name="st_measuring">Measuring…</string>
+    <string name="st_data">App data</string>
+    <string name="st_cache">Cache</string>
+    <string name="st_external">Media and downloads</string>
+    <string name="st_total">Total in this space</string>
+    <string name="st_cache_hint">Clearing the cache keeps your sign-in, settings and files. The app is stopped first.</string>
+    <string name="st_clear_cache">Clear cache</string>
+    <string name="st_cache_cleared">Cache cleared · %1$s freed</string>
+    <string name="loc_presets">Cities</string>
+    <string name="city_tehran">Tehran</string>
+    <string name="city_mashhad">Mashhad</string>
+    <string name="city_isfahan">Isfahan</string>
+    <string name="city_shiraz">Shiraz</string>
+    <string name="city_tabriz">Tabriz</string>
+    <string name="city_kish">Kish</string>
+    <string name="city_istanbul">Istanbul</string>
+    <string name="city_dubai">Dubai</string>
+    <string name="city_london">London</string>
+    <string name="city_paris">Paris</string>
+    <string name="city_berlin">Berlin</string>
+    <string name="city_newyork">New York</string>
+    <string name="city_tokyo">Tokyo</string>
+    <plurals name="cards_space_count">
+        <item quantity="one">%1$d space</item>
+        <item quantity="other">%1$d spaces</item>
+    </plurals>
+</resources>
