@@ -1053,6 +1053,9 @@ log "RESULT per-app notifications switch (off: not shown + notif_muted event, on
 #     Either the system lets it open, or Mi Parallel posts "Tap to open <App>" and the tap opens that screen.
 BG_OK=0
 log "== background start fallback"
+# fresh app state: the notification tap above left a task whose root is SecondActivity; Android (and the engine) only
+# bring such a task to front for an equal intent, which is not what this probe measures
+call stop --arg "$GUEST" >/dev/null; sleep 2
 home_mp; adb logcat -c || true
 log "bgstart: $(call guestact --arg BgStartActivity --extra delay:i:15000)"
 sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 30
@@ -1111,8 +1114,9 @@ sleep 5; uidump "$OUT/ui/v1120-share-file.xml"
 if uitap "$OUT/ui/v1120-share-file.xml" "MP Guest Test"; then sleep 8; fi
 SF="$(gl GUEST_SHARE)"; shot share-received
 log "INFO share file: sender=[$(gl GUEST_SHAREOUT)] guest=[$SF] event=[$(call events --extra lines:i:60 | grep -P '\tshare_into\t' | tail -1 | cut -f8 | cut -c1-160)]"
-echo "$SF" | grep -q 'read=ok:hello-share' || SHARE_OK=0
-log "RESULT a file shared from a phone app is readable by the app in the space: $(echo "$SF" | grep -q 'read=ok:hello-share' && echo PASS || echo FAIL)"
+# the PHONE's copy of the file (the space's own copy of the same app has the same provider authority)
+echo "$SF" | grep -q 'read=ok:hello-share-phone' || SHARE_OK=0
+log "RESULT a file shared from a phone app is readable by the app in the space (phone's file, copied by Mi Parallel): $(echo "$SF" | grep -q 'read=ok:hello-share-phone' && echo PASS || echo FAIL)"
 call stop --arg "$GUEST" >/dev/null
 
 # (f) "Opening <App>" launch splash: a cold Firefox start (long enough to catch the splash); frames read by OCR

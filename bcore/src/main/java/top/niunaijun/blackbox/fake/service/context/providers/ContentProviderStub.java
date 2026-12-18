@@ -58,7 +58,15 @@ public class ContentProviderStub extends ClassInvocationStub implements BContent
         } else {
             
             if (args != null && args.length > 0) {
+                // 1.12: only the calling package (and attribution tag) come before the Uri; the Strings after it are the
+                // open mode ("r", "rw"), the MIME filter ("*/*" of ContentResolver.openInputStream) or a selection, and
+                // replacing those with a package name broke every file read/write through a provider of this kind
+                // ("Can't open ... as type <package>"). Methods without a Uri keep the old behaviour.
+                int uriAt = args.length;
                 for (int i = 0; i < args.length; i++) {
+                    if (args[i] instanceof android.net.Uri) { uriAt = i; break; }
+                }
+                for (int i = 0; i < uriAt; i++) {
                     Object arg = args[i];
                     if (arg instanceof String) {
                         String strArg = (String) arg;

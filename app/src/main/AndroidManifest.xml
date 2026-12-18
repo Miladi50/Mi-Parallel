@@ -80,6 +80,12 @@
                 android:resource="@xml/diag_paths" />
         </provider>
 
+        <!-- 1.12: files shared into a space from a phone app (copied; read-only; same uid as the space's apps). -->
+        <provider
+            android:name="com.milad.micloner.share.ShareCopyProvider"
+            android:authorities="${applicationId}.sharecopy"
+            android:exported="false" />
+
         <!-- adb-only test hook (CI emulator smoke test); rejects every caller except the shell / root uid. -->
         <provider
             android:name=".space.SpaceTestProvider"

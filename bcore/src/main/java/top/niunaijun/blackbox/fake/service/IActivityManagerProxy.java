@@ -191,7 +191,10 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                         || ((String) auth).contains("com.google.android.gsf")
                         || auth.equals("com.google.android.gms.chimera")
                         || auth.equals("com.huawei.android.launcher.settings")
-                        || auth.equals("com.hihonor.android.launcher.settings")) {
+                        || auth.equals("com.hihonor.android.launcher.settings")
+                        // 1.12: files shared into the space from a phone app are copied by Mi Parallel and served by
+                        // its own provider (ShareCopyProvider): the phone app's provider is not reachable from the space.
+                        || auth.equals(BlackBoxCore.getHostPkg() + ".sharecopy")) {
                     content = method.invoke(who, args);
                     ContentProviderDelegate.update(content, (String) auth);
                     return content;

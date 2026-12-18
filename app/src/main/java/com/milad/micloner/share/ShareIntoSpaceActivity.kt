@@ -68,7 +68,8 @@ import top.niunaijun.blackbox.utils.SpaceLog
  * 1.12: "Share to an app in Mi Parallel". The phone's share sheet cannot see the apps in the spaces (the system does
  * not know them), so Mi Parallel is the share target and asks which app in which space should get the item: one row
  * per app × space that accepts it (Telegram · Space 2). The chosen app gets the same intent the share sheet gave us;
- * the files' read grant is carried to the app's screen by the engine (ActivityStack.carryUriGrants).
+ * files of a phone app's provider are copied into Mi Parallel (ShareCopyProvider); MediaStore items keep their read
+ * grant, carried to the app's screen by the engine (ActivityStack.carryUriGrants).
  */
 class ShareIntoSpaceActivity : AppCompatActivity() {
     data class Target(val pkg: String, val activity: String, val userId: Int, val label: String, val icon: Bitmap?,
@@ -127,25 +128,12 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
     private fun open(src: Intent, t: Target) {
         if (opening != null) return
         opening = t.label
-        val target = Intent(src.action)
-        target.type = src.type
-        src.extras?.let { target.putExtras(it) }
-        var clip = src.clipData
-        if (clip == null) {
-            val uris = ArrayList<Uri>()
-            if (src.action == Intent.ACTION_SEND) streamOf(src)?.let { uris += it }
-            else streamsOf(src)?.let { uris += it }
-            for (u in uris) clip = clip?.also { it.addItem(ClipData.Item(u)) } ?: ClipData("share", arrayOf(src.type ?: "*/*"), ClipData.Item(u))
-        }
-        if (clip != null) target.clipData = clip
-        target.component = ComponentName(t.pkg, t.activity)
-        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or (src.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
-        if (clip != null) target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
+                    val target = buildTarget(src, t)
                     val reuse = BlackBoxCore.getBActivityManager().startActivity(target, t.userId)
-                    SpaceLog.i("share_into", t.pkg, t.userId, "shared ${src.type ?: "?"} (${clip?.itemCount ?: 0} item(s)) to ${t.activity}" + if (reuse > 0) " (existing task $reuse)" else "")
+                    SpaceLog.i("share_into", t.pkg, t.userId, "shared ${src.type ?: "?"} (${target.clipData?.itemCount ?: 0} item(s)) to ${t.activity}" + if (reuse > 0) " (existing task $reuse)" else "")
                     if (reuse > 0) withContext(Dispatchers.Main) { bringToFront(reuse) }
                     true
                 }.getOrElse { e -> SpaceLog.e("share_into", t.pkg, t.userId, "share failed", e); false }
@@ -155,6 +143,48 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
             delay(if (ok) 4000 else 0)
             finish()
         }
+    }
+
+    /**
+     * The intent for the chosen app: the share sheet's intent, with every shared file of a phone app's provider
+     * copied into Mi Parallel (ShareCopyProvider) - the app in the space cannot reach the phone app's provider, and
+     * when that app is in the space too, its authority would point at the space's copy. MediaStore items stay as
+     * they are (the space reaches MediaStore; the read grant is carried by the engine).
+     */
+    private fun buildTarget(src: Intent, t: Target): Intent {
+        ShareCopyProvider.prune(this)
+        val copied = HashMap<Uri, Uri>()
+        fun map(u: Uri): Uri {
+            if (u.scheme != "content" || u.authority == null || u.authority == "media" || u.authority == ShareCopyProvider.authority(this)) return u
+            copied[u]?.let { return it }
+            val c = ShareCopyProvider.copyIn(this, u, src.type)
+            if (c == null) { SpaceLog.w("share_into", t.pkg, t.userId, "could not copy ${u.authority} item, passing it as is", null); return u }
+            copied[u] = c
+            return c
+        }
+        val target = Intent(src.action)
+        target.type = src.type
+        src.extras?.let { target.putExtras(it) }
+        val uris = ArrayList<Uri>()
+        if (src.action == Intent.ACTION_SEND) streamOf(src)?.let { val m = map(it); uris += m; target.putExtra(Intent.EXTRA_STREAM, m) }
+        else streamsOf(src)?.let { l -> val m = ArrayList(l.map { map(it) }); uris += m; target.putParcelableArrayListExtra(Intent.EXTRA_STREAM, m) }
+        var clip: ClipData? = null
+        val srcClip = src.clipData
+        if (srcClip != null) {
+            for (k in 0 until srcClip.itemCount) {
+                val it0 = srcClip.getItemAt(k)
+                val item = if (it0.uri != null) ClipData.Item(it0.text, it0.intent, map(it0.uri)) else it0
+                clip = clip?.also { it.addItem(item) } ?: ClipData(srcClip.description, item)
+            }
+        } else {
+            for (u in uris) clip = clip?.also { it.addItem(ClipData.Item(u)) } ?: ClipData("share", arrayOf(src.type ?: "*/*"), ClipData.Item(u))
+        }
+        if (clip != null) target.clipData = clip
+        target.component = ComponentName(t.pkg, t.activity)
+        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or (src.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
+        if (clip != null) target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (copied.isNotEmpty()) SpaceLog.i("share_into", t.pkg, t.userId, "copied ${copied.size} file(s) from the phone app's provider into Mi Parallel")
+        return target
     }
 
     private fun bringToFront(taskId: Int) {

@@ -40,7 +40,7 @@ public class BgStartActivity extends Activity {
         @Override
         public void onReceive(Context c, Intent intent) {
             try {
-                c.startActivity(new Intent(c, SecondActivity.class).putExtra("from_bg", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                c.startActivity(new Intent(c, SecondActivity.class).setData(android.net.Uri.parse("mptest://bgstart")).putExtra("from_bg", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 Log.i(MainActivity.TAG, "GUEST_BGSTART start called");
             } catch (Throwable t) {
                 Log.i(MainActivity.TAG, "GUEST_BGSTART start threw " + t);
