@@ -98,6 +98,33 @@ class SpaceTestProvider : ContentProvider() {
                     BlackBoxCore.get().startActivity(i, user)
                     out.putString("result", "fre started")
                 }
+                "perms" -> {
+                    // 1.12: the Permission check list as the home row computes it, with the settings screen each "Fix" opens
+                    val items = com.milad.micloner.core.PermissionCheck.check(ctx)
+                    out.putString("result", "pending=" + items.count { it.pending } + " " + items.joinToString(" ") { item ->
+                        val fix = com.milad.micloner.core.PermissionCheck.resolvableFix(ctx, item.id)
+                        val target = fix?.resolveActivity(ctx.packageManager)?.flattenToShortString() ?: "none"
+                        "${item.id}=${item.state}${if (item.required) "" else "(rec)"}@$target"
+                    })
+                }
+                "notifmute" -> {
+                    // 1.12: per-app notifications switch (arg = package, extra on:b, user)
+                    val pkg = arg ?: error("package missing")
+                    val on = extras?.getBoolean("on", true) ?: true
+                    top.niunaijun.blackbox.core.env.SpaceUiConfig.setMuted(pkg, user, !on)
+                    out.putString("result", "notifications $pkg user $user on=$on")
+                }
+                "guestact" -> {
+                    // 1.12: start one of the guest test app's activities in space N (arg = class simple name),
+                    // with optional string extra k/v and long extra delay
+                    val pkg = extras?.getString("pkg") ?: "com.miladi.mptest.guest"
+                    val i = android.content.Intent().setClassName(pkg, "$pkg.${arg ?: error("class missing")}")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    extras?.getString("k")?.let { k -> i.putExtra(k, extras.getString("v")) }
+                    if (extras?.containsKey("delay") == true) i.putExtra("delay", extras.getInt("delay").toLong())
+                    BlackBoxCore.get().startActivity(i, user)
+                    out.putString("result", "guestact $arg started in user $user")
+                }
                 "addacct" -> {
                     // 1.11.2: the guest starts Settings.ACTION_ADD_ACCOUNT for an account type (Chrome "Add account to device")
                     val pkg = "com.miladi.mptest.guest"

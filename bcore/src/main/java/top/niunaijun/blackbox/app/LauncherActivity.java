@@ -99,8 +99,16 @@ public class LauncherActivity extends Activity {
             setContentView(R.layout.activity_launcher);
             ImageView iconView = findViewById(R.id.iv_icon);
             TextView nameView = findViewById(R.id.tv_app_name);
+            // 1.12: "Opening ‹App›" and the space it opens in (Multi Cloner-style splash)
+            TextView spaceView = findViewById(R.id.tv_space);
+            if (spaceView != null) {
+                boolean fa = "fa".equals(java.util.Locale.getDefault().getLanguage());
+                spaceView.setText(top.niunaijun.blackbox.core.env.SpaceUiConfig.displayName(userId, fa));
+                spaceView.setAlpha(0f);
+                spaceView.animate().alpha(1f).setDuration(500).setStartDelay(260).start();
+            }
             if (nameView != null) {
-                nameView.setText(appName);
+                nameView.setText(getString(R.string.mp_launch_opening, appName));
                 nameView.setAlpha(0f);
                 nameView.animate()
                     .alpha(1f)

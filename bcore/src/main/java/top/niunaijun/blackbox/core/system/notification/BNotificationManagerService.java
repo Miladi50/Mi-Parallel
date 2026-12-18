@@ -106,7 +106,20 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
         if (processByPid == null)
             return;
         handleNotificationChannel(notificationChannel, userId);
+        // 1.12: every clone's channels sit in Mi Parallel's own notification settings; name them "‹channel› · ‹App›
+        // · ‹Space›" there so the user can tell Telegram (space 2) from the rest. The guest keeps its own name.
+        CharSequence ownName = notificationChannel.getName();
+        try {
+            notificationChannel.setName(ownName + " · " + labelOf(processByPid.getPackageName(), userId) + " · "
+                    + top.niunaijun.blackbox.core.env.SpaceUiConfig.displayName(userId,
+                    "fa".equals(java.util.Locale.getDefault().getLanguage())));
+        } catch (Throwable ignored) {
+        }
         mRealNotificationManager.createNotificationChannel(notificationChannel);
+        try {
+            notificationChannel.setName(ownName);
+        } catch (Throwable ignored) {
+        }
 
         resetNotificationChannel(notificationChannel);
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
@@ -190,7 +203,14 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
         synchronized (notificationRecord.mIds) {
             notificationRecord.mIds.add(notificationId);
         }
-        mRealNotificationManager.notify(notificationId, notification);
+        if (tag != null) {
+            synchronized (notificationRecord.mTagged) {
+                notificationRecord.mTagged.add(tag + "\u0000" + notificationId);
+            }
+        }
+        // 1.12: the guest's tag is kept (apps such as WhatsApp post several notifications with one id and different
+        // tags; without the tag each one replaced the previous). Posted by Mi Parallel's own user.
+        mRealNotificationManager.notify(tag, notificationId, notification);
     }
 
     @Override
@@ -199,10 +219,14 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
         if (processByPid == null)
             return;
         int notificationId = getNotificationId(userId, id, processByPid.getPackageName());
-        mRealNotificationManager.cancel(notificationId);
+        mRealNotificationManager.cancel(tag, notificationId);
 
         NotificationRecord notificationRecord = getNotificationRecord(processByPid.getPackageName(), userId);
-        synchronized (notificationRecord.mIds) {
+        if (tag != null) {
+            synchronized (notificationRecord.mTagged) {
+                notificationRecord.mTagged.remove(tag + "\u0000" + notificationId);
+            }
+        } else synchronized (notificationRecord.mIds) {
             notificationRecord.mIds.remove(notificationId);
         }
     }
@@ -268,6 +292,13 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
         for (Integer id : notificationRecord.mIds) {
             mRealNotificationManager.cancel(id);
         }
+        for (String t : notificationRecord.mTagged) {
+            int z = t.lastIndexOf('\u0000');
+            try {
+                mRealNotificationManager.cancel(t.substring(0, z), Integer.parseInt(t.substring(z + 1)));
+            } catch (Throwable ignored) {
+            }
+        }
         removeNotificationRecord(packageName, userId);
     }
 
@@ -295,6 +326,29 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
         if (groupId == null || !groupId.contains(GROUP_BLACK))
             return groupId;
         return groupId.split(GROUP_BLACK)[0];
+    }
+
+    private final Map<String, String> mLabels = new HashMap<>();
+
+    private String labelOf(String pkg, int userId) {
+        synchronized (mLabels) {
+            String l = mLabels.get(pkg);
+            if (l != null) return l;
+        }
+        String l = pkg;
+        try {
+            android.content.pm.ApplicationInfo ai = top.niunaijun.blackbox.core.system.pm.BPackageManagerService.get()
+                    .getApplicationInfo(pkg, 0, userId);
+            if (ai != null) {
+                CharSequence cs = BlackBoxCore.getContext().getPackageManager().getApplicationLabel(ai);
+                if (cs != null) l = cs.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        synchronized (mLabels) {
+            mLabels.put(pkg, l);
+        }
+        return l;
     }
 
     public static int getNotificationId(int userId, int notificationId, String packageName) {

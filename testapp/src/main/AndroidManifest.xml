@@ -51,5 +51,19 @@
         <service android:name=".PendingProbe$PiService" android:exported="false" />
         <service android:name=".PendingProbe$PiJobService" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- 1.12: notifications, background start, App info, share into / out of the space -->
+        <activity android:name=".NotifProbeActivity" android:exported="true" />
+        <activity android:name=".BgStartActivity" android:exported="true" />
+        <activity android:name=".SettingsProbeActivity" android:exported="true" />
+        <activity android:name=".ShareRecvActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ShareOutActivity" android:exported="true" />
+        <provider android:name=".ShareProvider" android:authorities="com.miladi.mptest.guest.share"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

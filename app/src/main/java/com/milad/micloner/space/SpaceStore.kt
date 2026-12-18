@@ -158,6 +158,8 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
                 val sm = spaceMeta(id)
                 SpaceInfo(id, sm.optString("name", ""), sm.optInt("color", id % SPACE_COLORS))
             }
+            // 1.12: the engine shows space names in notifications and on the launch splash
+            runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceNames(_spaces.value.filter { it.name.isNotBlank() }.associate { it.id to it.name }) }
             val pm = context.packageManager
             val result = HashMap<Int, List<SpaceApp>>()
             for (id in users) {
@@ -338,6 +340,18 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     suspend fun rename(app: SpaceApp, label: String?) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("label", label ?: "") }; refresh() }
     suspend fun setLocked(app: SpaceApp, locked: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("locked", locked) }; refresh() }
     suspend fun setHidden(app: SpaceApp, hidden: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("hidden", hidden) }; refresh() }
+
+    /** 1.12: per-app notifications on/off in a space (enforced in the app's own process; see GuestNotificationFixer). */
+    fun notificationsOn(app: SpaceApp): Boolean =
+        runCatching { !top.niunaijun.blackbox.core.env.SpaceUiConfig.isMuted(app.packageName, app.userId) }.getOrDefault(true)
+
+    fun setNotificationsOn(app: SpaceApp, on: Boolean) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setMuted(app.packageName, app.userId, !on) }
+    }
+
+    var notificationLabel: Boolean
+        get() = runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.isLabelOn() }.getOrDefault(true)
+        set(v) { runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setLabelOn(v) } }
 
     fun isLocked(pkg: String, userId: Int): Boolean = appMeta(userId, pkg).optBoolean("locked", false)
 

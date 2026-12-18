@@ -469,6 +469,9 @@ private fun eventTitle(context: Context, type: String): String {
         "process_start_failed" -> R.string.rp_ev_process_start_failed; "bind_refused" -> R.string.rp_ev_bind_refused
         "stale_service" -> R.string.rp_ev_stale_service; "slot_conflict" -> R.string.rp_ev_slot_conflict
         "activity_resumed" -> R.string.rp_ev_activity_resumed
+        "bg_start_blocked" -> R.string.rp_ev_bg_start_blocked; "notif_muted" -> R.string.rp_ev_notif_muted
+        "notif_fix" -> R.string.rp_ev_notif_fix; "settings_route" -> R.string.rp_ev_settings_route
+        "share_into" -> R.string.rp_ev_share_into; "app_permission_fix" -> R.string.rp_ev_permission_fix
         else -> 0
     }
     return if (id != 0) context.getString(id) else type.replace('_', ' ').replaceFirstChar { it.uppercase() }

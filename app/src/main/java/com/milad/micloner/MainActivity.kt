@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
             open,
             i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_PKG),
             i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_FILE),
+            i.getIntExtra("space_user", -1),
         )
     }
 }

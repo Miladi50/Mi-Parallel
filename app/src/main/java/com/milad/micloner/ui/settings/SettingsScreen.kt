@@ -85,6 +85,7 @@ private data class Category(val key: String, val icon: Int, val title: Int, val 
 private val CATEGORIES = listOf(
     Category("appearance", R.drawable.ms_palette, R.string.set_appearance, R.string.set_appearance_sub),
     Category("security", R.drawable.ms_lock, R.string.set_security, R.string.set_security_sub),
+    Category("permissions", R.drawable.ms_checklist, R.string.pc_title, R.string.pc_settings_sub),
     Category("notifications", R.drawable.ms_notifications, R.string.set_notifications, R.string.set_notifications_sub),
     Category("updates", R.drawable.ms_system_update, R.string.set_updates, R.string.set_updates_sub),
     Category("logs", R.drawable.ms_description, R.string.logs_title, R.string.set_logs_sub),
@@ -93,7 +94,7 @@ private val CATEGORIES = listOf(
 
 /** Settings: categories, each opening one page with all of its settings. */
 @Composable
-fun SettingsScreen(settings: AppSettings, onOpenLogs: () -> Unit) {
+fun SettingsScreen(settings: AppSettings, onOpenLogs: () -> Unit, onOpenPermissions: () -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     val glow = LocalMiExtras.current.glow
     var page by rememberSaveable { mutableStateOf<String?>(null) }
@@ -110,7 +111,7 @@ fun SettingsScreen(settings: AppSettings, onOpenLogs: () -> Unit) {
                 Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 28.dp, start = 8.dp, end = 8.dp, bottom = 4.dp))
                 Column(Modifier.clip(MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     CATEGORIES.forEach { cat ->
-                        CategoryRow(cat) { if (cat.key == "logs") onOpenLogs() else page = cat.key }
+                        CategoryRow(cat) { when (cat.key) { "logs" -> onOpenLogs(); "permissions" -> onOpenPermissions(); else -> page = cat.key } }
                     }
                 }
             } else {

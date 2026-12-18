@@ -74,6 +74,8 @@ public class ActivityStack {
     }
 
     public static final int LAUNCH_TIME_OUT = 0;
+    /** 1.12: the started screen did not come up and nothing of Mi Parallel is visible -> "Tap to open" (BgStartFallback). */
+    public static final int BG_START_CHECK = 1;
     private final Handler mHandler = new Handler(Looper.getMainLooper()) {
         @Override
         public void handleMessage(Message msg) {
@@ -82,6 +84,13 @@ public class ActivityStack {
                     ActivityRecord record = (ActivityRecord) msg.obj;
                     if (record != null) {
                         mLaunchingActivities.remove(record);
+                    }
+                    break;
+                case BG_START_CHECK:
+                    ActivityRecord r = (ActivityRecord) msg.obj;
+                    if (r != null && r.token == null && !r.finished && r.info != null && !BgStartFallback.hostVisible()) {
+                        r.bgStartNotified = true;
+                        BgStartFallback.post(r);
                     }
                     break;
                 default:
@@ -379,11 +388,57 @@ public class ActivityStack {
 
         try {
             BlackBoxCore.getContext().startActivity(shadow);
+        } catch (SecurityException se) {
+            if (shadow.getClipData() == null) {
+                SpaceLog.e("launch_failed", activityInfo.packageName, userId, "the system refused to start the stub activity", se);
+                throw se;
+            }
+            // 1.12: a shared item Mi Parallel may not pass on; start the app anyway, without the item grant
+            SpaceLog.i("share_into", activityInfo.packageName, userId, "shared item could not be passed on (" + se.getMessage() + "); opened without it");
+            shadow.setClipData(null);
+            shadow.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            BlackBoxCore.getContext().startActivity(shadow);
         } catch (Throwable t) {
             SpaceLog.e("launch_failed", activityInfo.packageName, userId, "the system refused to start the stub activity", t);
             throw t;
         }
         return 0;
+    }
+
+    /**
+     * 1.12: "Share to an app in Mi Parallel". The phone's share sheet grants the shared files to Mi Parallel's
+     * share screen only for as long as that screen lives (an activity-owned grant). The app in the space receives the
+     * item inside the stub intent's extras, which the system does not see, so the grant ended with the share screen
+     * and the app could not read the file. For starts handed in by Mi Parallel itself (outside starts) the item URIs
+     * are also put on the stub intent with the same grant flags, so the system grants them to the stub activity that
+     * hosts the app's screen and they stay readable while that screen is open.
+     */
+    private static void carryUriGrants(Intent intent, Intent shadow) {
+        try {
+            if (!Boolean.TRUE.equals(sOutsideStart.get())) return;
+            int grant = intent.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (grant == 0) return;
+            android.content.ClipData clip = intent.getClipData();
+            android.net.Uri data = intent.getData();
+            android.content.ClipData out = null;
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    android.net.Uri u = clip.getItemAt(i).getUri();
+                    if (u == null || !"content".equals(u.getScheme())) continue;
+                    if (out == null) out = new android.content.ClipData("mp", new String[]{"*/*"}, new android.content.ClipData.Item(u));
+                    else out.addItem(new android.content.ClipData.Item(u));
+                }
+            }
+            if (data != null && "content".equals(data.getScheme())) {
+                if (out == null) out = new android.content.ClipData("mp", new String[]{"*/*"}, new android.content.ClipData.Item(data));
+                else out.addItem(new android.content.ClipData.Item(data));
+            }
+            if (out == null) return;
+            shadow.setClipData(out);
+            shadow.addFlags(grant);
+        } catch (Throwable t) {
+            Slog.w(TAG, "carryUriGrants: " + t);
+        }
     }
 
     private int startActivityInSourceTask(Intent intent, String resolvedType,
@@ -408,8 +463,18 @@ public class ActivityStack {
             flags &= ~ActivityManagerCompat.START_FLAG_NATIVE_DEBUGGING;
             flags &= ~ActivityManagerCompat.START_FLAG_TRACK_ALLOCATION;
 
-            BRIActivityManager.get(BRActivityManagerNative.get().getDefault()).startActivity(appThread, BlackBoxCore.getHostPkg(), intent,
-                    resolvedType, resultTo, resultWho, requestCode, flags, null, options);
+            try {
+                BRIActivityManager.get(BRActivityManagerNative.get().getDefault()).startActivity(appThread, BlackBoxCore.getHostPkg(), intent,
+                        resolvedType, resultTo, resultWho, requestCode, flags, null, options);
+            } catch (Throwable se) {
+                Throwable c = se instanceof java.lang.reflect.InvocationTargetException ? se.getCause() : se;
+                if (!(c instanceof SecurityException) || intent.getClipData() == null) throw se;
+                // 1.12: see carryUriGrants - retry without the item grant
+                intent.setClipData(null);
+                intent.removeFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                BRIActivityManager.get(BRActivityManagerNative.get().getDefault()).startActivity(appThread, BlackBoxCore.getHostPkg(), intent,
+                        resolvedType, resultTo, resultWho, requestCode, flags, null, options);
+            }
         } catch (Throwable e) {
             SpaceLog.e("launch_failed", null, -1, "startActivity (source task) failed for " + intent.getComponent(), e);
         }
@@ -457,6 +522,7 @@ public class ActivityStack {
             }
         }
         ProxyActivityRecord.saveStub(shadow, intent, target.mActivityInfo, target.mActivityRecord, target.mUserId);
+        carryUriGrants(intent, shadow);
         SpaceLog.i("stub_activity", activityInfo.packageName, userId, activityInfo.name + " → " + shadow.getComponent().getShortClassName());
         return shadow;
     }
@@ -483,6 +549,7 @@ public class ActivityStack {
             mLaunchingActivities.add(targetRecord);
             Message obtain = Message.obtain(mHandler, LAUNCH_TIME_OUT, targetRecord);
             mHandler.sendMessageDelayed(obtain, 2000);
+            mHandler.sendMessageDelayed(Message.obtain(mHandler, BG_START_CHECK, targetRecord), 3000);
         }
         return targetRecord;
     }
@@ -550,6 +617,11 @@ public class ActivityStack {
         synchronized (mLaunchingActivities) {
             mLaunchingActivities.remove(record);
             mHandler.removeMessages(LAUNCH_TIME_OUT, record);
+            mHandler.removeMessages(BG_START_CHECK, record);
+        }
+        if (record.bgStartNotified) {
+            record.bgStartNotified = false;
+            BgStartFallback.cancel(record);
         }
         synchronized (mTasks) {
             synchronizeTasks();

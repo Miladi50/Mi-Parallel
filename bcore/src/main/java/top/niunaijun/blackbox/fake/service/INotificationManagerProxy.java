@@ -115,6 +115,14 @@ public class INotificationManagerProxy extends BinderInvocationStub {
             String tag = (String) args[getTagIndex()];
             int id = (int) args[getIdIndex()];
             Notification notification = MethodParameterUtils.getFirstParam(args, Notification.class);
+            // 1.12: per-app "Notifications" switch in Mi Parallel; icons / layouts / space label (see the fixer)
+            if (!GuestNotificationFixer.allowed(BActivityThread.getAppPackageName(), BActivityThread.getUserId())) {
+                return 0;
+            }
+            try {
+                GuestNotificationFixer.fix(notification);
+            } catch (Throwable ignored) {
+            }
             BNotificationManager.get().enqueueNotificationWithTag(id, tag, notification);
             return 0;
         }

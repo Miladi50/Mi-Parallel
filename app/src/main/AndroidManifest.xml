@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- 1.12 Permission check: "Unrestricted battery" for the apps in the space (one uid for all of them). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".MiParallelApp"
@@ -37,15 +39,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- "Open with Mi Parallel" for an APK: adds it to the parallel space without installing it on the phone. -->
-            <intent-filter>
+            <intent-filter android:label="@string/share_add_apk_label">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:label="@string/share_add_apk_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <!-- 1.12: a page of Mi Parallel opened by the engine: an app's own "App info" inside the space (open=app),
+                 Permission check from the "Tap to open" notification (open=permissions). -->
+            <intent-filter>
+                <action android:name="${applicationId}.action.OPEN_PAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
@@ -89,6 +97,27 @@
             <intent-filter>
                 <action android:name="com.milad.miparallel.space.LAUNCH" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 1.12: "Share to an app in Mi Parallel": picks the app × space that gets the shared text / files. -->
+        <activity
+            android:name="com.milad.micloner.share.ShareIntoSpaceActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.MiParallel.Share"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

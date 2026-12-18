@@ -23,4 +23,11 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowDisablePreview">false</item>
     </style>
+    <!-- 1.12: share picker over the sharing app (transparent window, the sheet draws itself). -->
+    <style name="Theme.MiParallel.Share" parent="Theme.MiParallel">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

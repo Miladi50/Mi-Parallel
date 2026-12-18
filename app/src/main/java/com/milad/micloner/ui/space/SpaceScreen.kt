@@ -142,7 +142,11 @@ fun launchInSpace(context: Context, store: SpaceStore, app: SpaceApp) {
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickApk: Boolean = false, onPickApkConsumed: () -> Unit = {}) {
+fun SpaceScreen(
+    onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickApk: Boolean = false, onPickApkConsumed: () -> Unit = {},
+    openPerms: Boolean = false, onOpenPermsConsumed: () -> Unit = {},
+    openApp: Pair<String, Int>? = null, onOpenAppConsumed: () -> Unit = {},
+) {
     val context = LocalContext.current
     val store = (context.applicationContext as MiParallelApp).space ?: return
     val c = MaterialTheme.colorScheme
@@ -189,6 +193,19 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
         }
     }
     LaunchedEffect(pickApk) { if (pickApk) { adding = true; onPickApkConsumed() } }
+    // 1.12: "Permission check" row + checklist
+    val permItems by com.milad.micloner.ui.perm.rememberPermissionItems()
+    val permPending = permItems.count { it.pending }
+    var permSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(openPerms) { if (openPerms) { permSheet = true; onOpenPermsConsumed() } }
+    // 1.12: an app's own "App info" inside the space opens this app's page here (engine SettingsRoute)
+    LaunchedEffect(openApp, allApps) {
+        val (pkg, user) = openApp ?: return@LaunchedEffect
+        val list = allApps ?: return@LaunchedEffect
+        val app = list[user]?.firstOrNull { it.packageName == pkg } ?: list.values.flatten().firstOrNull { it.packageName == pkg }
+        if (app != null) { selected = app.userId; store.selectedSpace = app.userId; optionsFor = app }
+        onOpenAppConsumed()
+    }
 
     Box(Modifier.fillMaxSize().background(c.background)) {
         Canvas(Modifier.fillMaxWidth().height(380.dp)) {
@@ -214,6 +231,7 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
                     )
                 }
                 if (!store.available) item(key = "unavailable") { UnavailableCard(store.unavailableReason) { onViewLog(null) } }
+                if (permPending > 0 && store.available) item(key = "perm") { com.milad.micloner.ui.perm.PermissionCheckRow(permPending, onClick = { permSheet = true }) }
                 if (onboarding && store.available) item(key = "onboarding") {
                     OnboardingCard(onDone = { onboarding = false; store.onboardingDone = true }, onAdd = { adding = true; onboarding = false; store.onboardingDone = true })
                 }
@@ -271,6 +289,9 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
             }
             if (!store.available) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "unavailable") { UnavailableCard(store.unavailableReason) { onViewLog(null) } }
+            }
+            if (permPending > 0 && store.available && !selecting) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "perm") { com.milad.micloner.ui.perm.PermissionCheckRow(permPending, onClick = { permSheet = true }) }
             }
             if (onboarding && store.available) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "onboarding") {
@@ -383,6 +404,7 @@ fun SpaceScreen(onShowProgress: () -> Unit, onViewLog: (String?) -> Unit, pickAp
     }
 
     if (adding) AddAppsSheet(store, space, onDismiss = { adding = false }, onStarted = {})
+    if (permSheet) com.milad.micloner.ui.perm.PermissionCheckSheet(onDismiss = { permSheet = false })
     groupConfirm?.let { what ->
         val n = selection.size
         val targets = selectedApps

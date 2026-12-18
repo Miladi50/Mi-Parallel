@@ -62,7 +62,7 @@ import java.io.File
 val LocalGraph = staticCompositionLocalOf<AppGraph> { error("no graph") }
 
 /** Deep link into the app: screen ("logs", "updates", "pick_apk", "settings") with an optional app / crash file. */
-data class OpenRequest(val open: String, val pkg: String? = null, val file: String? = null)
+data class OpenRequest(val open: String, val pkg: String? = null, val file: String? = null, val user: Int = -1)
 
 /** Filter handed to the Logs screen when it is opened for one app or one crash report. */
 data class LogsTarget(val pkg: String? = null, val file: String? = null, val nonce: Int = 0)
@@ -95,6 +95,8 @@ fun MiParallelRoot(
     var nonce by remember { mutableIntStateOf(0) }
     var progressOpen by rememberSaveable { mutableStateOf(false) }
     var pickApk by remember { mutableStateOf(false) }
+    var openPerms by remember { mutableStateOf(false) }
+    var openApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val viewLog: (String?, String?) -> Unit = { pkg, file -> nonce++; logsTarget = LogsTarget(pkg, file, nonce); progressOpen = false; tab = Tab.LOGS }
 
     LaunchedEffect(openRequest) {
@@ -103,6 +105,9 @@ fun MiParallelRoot(
             Notifications.OPEN_LOGS -> viewLog(r.pkg, r.file)
             Notifications.OPEN_UPDATES, "settings" -> tab = Tab.SETTINGS
             "pick_apk" -> { tab = Tab.SPACE; pickApk = true }
+            // 1.12: Permission check (home row, Settings, the "Tap to open" notification) and an app's page in a space
+            "permissions" -> { tab = Tab.SPACE; openPerms = true }
+            "app" -> { if (r.pkg != null) { tab = Tab.SPACE; openApp = r.pkg to r.user.coerceAtLeast(0) } }
         }
         onOpenConsumed()
     }
@@ -128,9 +133,13 @@ fun MiParallelRoot(
                     onViewLog = { viewLog(it, null) },
                     pickApk = pickApk,
                     onPickApkConsumed = { pickApk = false },
+                    openPerms = openPerms,
+                    onOpenPermsConsumed = { openPerms = false },
+                    openApp = openApp,
+                    onOpenAppConsumed = { openApp = null },
                 )
                 Tab.LOGS -> LogsScreen(logsTarget)
-                Tab.SETTINGS -> SettingsScreen(settings, onOpenLogs = { viewLog(null, null) })
+                Tab.SETTINGS -> SettingsScreen(settings, onOpenLogs = { viewLog(null, null) }, onOpenPermissions = { tab = Tab.SPACE; openPerms = true })
             }
         }
         NavBar(tab, Modifier.align(Alignment.BottomCenter)) { tab = it }

@@ -47,12 +47,34 @@ public class VpnCommonProxy {
             return method.invoke(who, args);
         }
 
+        /**
+         * 1.12: the guest's own package (and any other app in the space) is not known to the system under that name -
+         * it would throw NameNotFoundException or route the PHONE's copy of the app. Everything in the space runs as
+         * Mi Parallel's uid, so the host package stands for it (a VPN in one clone therefore covers all clones).
+         */
         private void handlePackage(List<String> applications) {
-            if (applications == null)
+            if (applications == null || applications.isEmpty())
                 return;
-            if (applications.contains(BActivityThread.getAppPackageName())) {
-                applications.add(BlackBoxCore.getHostPkg());
+            String host = BlackBoxCore.getHostPkg();
+            String self = BActivityThread.getAppPackageName();
+            boolean mapped = false;
+            for (int i = applications.size() - 1; i >= 0; i--) {
+                String p = applications.get(i);
+                if (p == null) continue;
+                boolean inSpace = p.equals(self);
+                if (!inSpace) {
+                    try {
+                        inSpace = top.niunaijun.blackbox.fake.frameworks.BPackageManager.get()
+                                .getPackageInfo(p, 0, BActivityThread.getUserId()) != null;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (inSpace) {
+                    applications.remove(i);
+                    mapped = true;
+                }
             }
+            if (mapped && !applications.contains(host)) applications.add(host);
         }
     }
 

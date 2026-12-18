@@ -73,6 +73,10 @@ public class ActivityManagerCommonProxy {
             if (top.niunaijun.blackbox.core.env.AddAccountRoute.route(intent)) {
                 return 0;
             }
+            // 1.12: "App info" / "Notifications" of an app in the space -> Mi Parallel's page for it (SettingsRoute)
+            if (top.niunaijun.blackbox.core.env.SettingsRoute.route(intent)) {
+                return method.invoke(who, args);
+            }
             String dataString = intent.getDataString();
             if (dataString != null && dataString.equals("package:" + BActivityThread.getAppPackageName())) {
                 intent.setData(Uri.parse("package:" + BlackBoxCore.getHostPkg()));

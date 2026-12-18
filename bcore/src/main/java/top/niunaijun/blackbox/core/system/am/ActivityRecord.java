@@ -20,6 +20,8 @@ public class ActivityRecord extends Binder {
     public int userId;
     public boolean finished;
     public ProcessRecord processRecord;
+    /** 1.12: a "Tap to open" notification is up for this start (BgStartFallback). */
+    public boolean bgStartNotified;
 
     public static ActivityRecord create(Intent intent, ActivityInfo info, IBinder resultTo, int userId) {
         ActivityRecord record = new ActivityRecord();

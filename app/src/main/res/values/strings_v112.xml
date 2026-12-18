@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 1.12.0 (generated in session 16) -->
+<resources>
+    <string name="pc_title">Permission check</string>
+    <string name="pc_intro">Every app in every space runs as Mi Parallel, so these are Mi Parallel\'s own permissions. Without them, apps in the space can\'t notify you, stop in the background, or can\'t open their screens.</string>
+    <string name="pc_settings_sub">Notifications, battery, autostart and pop-ups for the apps in the space</string>
+    <string name="pc_notif">Notifications</string>
+    <string name="pc_notif_why">Every notification of an app in the space is shown by Mi Parallel. If it is off, no app in the space can notify you.</string>
+    <string name="pc_battery">Unrestricted battery</string>
+    <string name="pc_battery_why">Battery saving delays messages, alarms and background work of every app in the space at once.</string>
+    <string name="pc_autostart">Autostart (Xiaomi)</string>
+    <string name="pc_autostart_why">Without it, HyperOS stops the apps in the space after the screen turns off or after you swipe them away, so their messages stop.</string>
+    <string name="pc_bgpopup">Pop-ups from the background (Xiaomi)</string>
+    <string name="pc_bgpopup_why">\"Display pop-up windows while running in the background\": lets an app in the space open its screen for a call, an alarm or a notification tap.</string>
+    <string name="pc_overlay">Display over other apps</string>
+    <string name="pc_overlay_why">For chat heads, bubbles and floating players of apps in the space, and lets their screens open from the background.</string>
+    <string name="pc_storage">Storage</string>
+    <string name="pc_storage_why">Lets apps in the space save and pick photos, downloads and files on the phone.</string>
+    <string name="pc_state_ok">Allowed</string>
+    <string name="pc_state_confirmed">Checked</string>
+    <string name="pc_state_unknown">Please check</string>
+    <string name="pc_state_missing">Not allowed</string>
+    <string name="pc_required">Needed</string>
+    <string name="pc_recommended">Recommended</string>
+    <string name="pc_confirm">I\'ve allowed it</string>
+    <string name="pc_undo_confirm">Not yet</string>
+    <string name="pc_fix">Fix</string>
+    <string name="pc_allow">Allow</string>
+    <string name="pc_no_screen">This phone has no settings screen for it. Open Mi Parallel\'s App info in the phone\'s Settings.</string>
+    <string name="pc_xiaomi_note">Xiaomi doesn\'t let apps read Autostart and pop-up settings reliably. After allowing them, tap \"I\'ve allowed it\".</string>
+    <string name="nf_app_title">Notifications</string>
+    <string name="nf_app_on_sub">Shown, with the app and space name</string>
+    <string name="nf_app_off_sub">Off for this app in this space</string>
+    <string name="nf_label_title">App and space in notifications</string>
+    <string name="nf_label_sub">Adds \"Telegram · Space 2\" to notifications, so you can tell them apart from the phone\'s apps.</string>
+    <string name="share_title">Share to an app in Mi Parallel</string>
+    <string name="share_sub">Choose the app and the space.</string>
+    <string name="share_opening">Opening %1$s…</string>
+    <string name="share_none">No app in your spaces accepts this. Add the app to a space first.</string>
+    <string name="share_failed">Could not open the app in the space.</string>
+    <string name="share_add_apk_label">Add to Mi Parallel</string>
+    <string name="rp_ev_bg_start_blocked">Blocked from opening in the background</string>
+    <string name="rp_ev_notif_muted">Notification not shown (muted)</string>
+    <string name="rp_ev_notif_fix">Notification adjusted</string>
+    <string name="rp_ev_settings_route">App settings opened in Mi Parallel</string>
+    <string name="rp_ev_share_into">Shared into the app</string>
+    <string name="rp_ev_permission_fix">Permission settings opened</string>
+    <plurals name="pc_pending">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+</resources>

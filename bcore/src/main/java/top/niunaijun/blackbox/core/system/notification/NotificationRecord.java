@@ -13,4 +13,6 @@ public class NotificationRecord {
     public final Map<String, NotificationChannel> mNotificationChannels = new HashMap<>();
     public final Map<String, NotificationChannelGroup> mNotificationChannelGroups = new HashMap<>();
     public final Set<Integer> mIds = new HashSet<>();
+    /** 1.12: "tag\u0000id" of notifications posted with a tag. */
+    public final Set<String> mTagged = new HashSet<>();
 }

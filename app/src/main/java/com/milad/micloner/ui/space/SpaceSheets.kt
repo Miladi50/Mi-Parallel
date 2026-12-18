@@ -221,6 +221,7 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     var antiDetect by remember(app.packageName) { mutableStateOf(store.isAntiDetect(app.packageName)) }
     var deviceProfile by remember(app.packageName) { mutableStateOf(store.deviceProfile(app.packageName)) }
     var profilePicker by remember { mutableStateOf(false) }
+    var notifOn by remember(app.key) { mutableStateOf(store.notificationsOn(app)) }
     // 1.11: storage used by the app in this space (computed off the main thread when the sheet opens)
     var storage by remember(app.key) { mutableStateOf<com.milad.micloner.space.SpaceStore.AppStorage?>(null) }
     var storageDialog by remember { mutableStateOf(false) }
@@ -261,6 +262,12 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 antiDetect = on
                 scope.launch { store.setAntiDetect(app, on) }
                 Toast.makeText(context, R.string.space_antidetect_applied, Toast.LENGTH_SHORT).show()
+            }
+            // 1.12: notifications of this app in this space on/off (Multi Cloner's "notification management")
+            SwitchLine(R.drawable.ms_notifications, stringResource(R.string.nf_app_title),
+                stringResource(if (notifOn) R.string.nf_app_on_sub else R.string.nf_app_off_sub), notifOn) { on ->
+                notifOn = on
+                store.setNotificationsOn(app, on)
             }
             OptionRow(R.drawable.ms_public, stringResource(R.string.space_device_profile),
                 store.profileNameOf(deviceProfile) ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
@@ -477,6 +484,7 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var screenshots by remember { mutableStateOf(prefs.getBoolean("allow_screenshots", false)) }
     var keepAlive by remember { mutableStateOf(prefs.getBoolean("keep_alive", true)) }
     var gms by remember { mutableStateOf(store.gmsInstalled(space.id)) }
+    var notifLabel by remember { mutableStateOf(store.notificationLabel) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -512,6 +520,7 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
             Text(stringResource(R.string.space_engine_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
             SwitchLine(R.drawable.ms_bolt, stringResource(R.string.space_keep_alive), stringResource(R.string.space_keep_alive_sub), keepAlive) { keepAlive = it; prefs.edit().putBoolean("keep_alive", it).apply() }
+            SwitchLine(R.drawable.ms_notifications, stringResource(R.string.nf_label_title), stringResource(R.string.nf_label_sub), notifLabel) { notifLabel = it; store.notificationLabel = it }
             SwitchLine(R.drawable.ms_screenshot_monitor, stringResource(R.string.space_screenshots), stringResource(R.string.space_screenshots_sub), screenshots) { screenshots = it; prefs.edit().putBoolean("allow_screenshots", it).apply() }
             SwitchLine(R.drawable.ms_shield, stringResource(R.string.space_hide_root), stringResource(R.string.space_hide_root_sub), hideRoot) { hideRoot = it; prefs.edit().putBoolean("hide_root", it).apply() }
             if (Build.VERSION.SDK_INT >= 30) {

@@ -1,0 +1,222 @@
+package com.milad.micloner.share
+
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.milad.micloner.MiParallelApp
+import com.milad.micloner.R
+import com.milad.micloner.data.AppSettings
+import com.milad.micloner.space.SpaceStore
+import com.milad.micloner.ui.space.spaceColor
+import com.milad.micloner.ui.theme.MiParallelTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.utils.SpaceLog
+
+/**
+ * 1.12: "Share to an app in Mi Parallel". The phone's share sheet cannot see the apps in the spaces (the system does
+ * not know them), so Mi Parallel is the share target and asks which app in which space should get the item: one row
+ * per app × space that accepts it (Telegram · Space 2). The chosen app gets the same intent the share sheet gave us;
+ * the files' read grant is carried to the app's screen by the engine (ActivityStack.carryUriGrants).
+ */
+class ShareIntoSpaceActivity : AppCompatActivity() {
+    data class Target(val pkg: String, val activity: String, val userId: Int, val label: String, val icon: Bitmap?,
+                      val spaceTitle: String, val spaceColor: Int, val spaceNumber: Int)
+
+    private var targets by mutableStateOf<List<Target>?>(null)
+    private var opening by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val app = application as MiParallelApp
+        val store = app.space
+        val src = intent
+        if (store == null || !store.available || src == null || (src.action != Intent.ACTION_SEND && src.action != Intent.ACTION_SEND_MULTIPLE)) {
+            Toast.makeText(this, R.string.space_unavailable_short, Toast.LENGTH_LONG).show()
+            finish(); return
+        }
+        lifecycleScope.launch { targets = withContext(Dispatchers.IO) { findTargets(store, src) } }
+        setContent {
+            val settings by app.graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
+            val themeId by app.graph.v150.theme.collectAsStateWithLifecycle()
+            val myThemes by app.graph.v150.myThemes.collectAsStateWithLifecycle()
+            MiParallelTheme(settings, themeId, myThemes) {
+                Picker(onDismiss = { if (opening == null) finish() }, onPick = { t -> open(src, t) })
+            }
+        }
+    }
+
+    private suspend fun findTargets(store: SpaceStore, src: Intent): List<Target> {
+        store.refresh()
+        val probe = Intent(src.action).setType(src.type ?: "*/*")
+        val out = ArrayList<Target>()
+        val spaces = store.spaces.value
+        spaces.forEachIndexed { index, s ->
+            val ris = runCatching { BlackBoxCore.getBPackageManager().queryIntentActivities(probe, 0, probe.type, s.id) }.getOrNull().orEmpty()
+            val seen = HashSet<String>()
+            for (ri in ris) {
+                val ai = ri.activityInfo ?: continue
+                if (ai.packageName == packageName || !seen.add(ai.packageName + "/" + ai.name)) continue
+                val app = store.find(ai.packageName, s.id)
+                val label = app?.title ?: runCatching { ai.applicationInfo.loadLabel(packageManager).toString() }.getOrDefault(ai.packageName)
+                val activityLabel = runCatching { ri.loadLabel(packageManager).toString() }.getOrNull()
+                val shown = if (activityLabel != null && activityLabel.isNotBlank() && activityLabel != label) "$label · $activityLabel" else label
+                val title = s.name.ifBlank { getString(R.string.space_default_name, s.id + 1) }
+                out += Target(ai.packageName, ai.name, s.id, shown, app?.icon, title, s.color, index + 1)
+            }
+        }
+        return out
+    }
+
+    private fun open(src: Intent, t: Target) {
+        if (opening != null) return
+        opening = t.label
+        val target = Intent(src.action)
+        target.type = src.type
+        src.extras?.let { target.putExtras(it) }
+        var clip = src.clipData
+        if (clip == null) {
+            val uris = ArrayList<Uri>()
+            if (src.action == Intent.ACTION_SEND) streamOf(src)?.let { uris += it }
+            else streamsOf(src)?.let { uris += it }
+            for (u in uris) clip = clip?.also { it.addItem(ClipData.Item(u)) } ?: ClipData("share", arrayOf(src.type ?: "*/*"), ClipData.Item(u))
+        }
+        if (clip != null) target.clipData = clip
+        target.component = ComponentName(t.pkg, t.activity)
+        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or (src.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
+        if (clip != null) target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val reuse = BlackBoxCore.getBActivityManager().startActivity(target, t.userId)
+                    SpaceLog.i("share_into", t.pkg, t.userId, "shared ${src.type ?: "?"} (${clip?.itemCount ?: 0} item(s)) to ${t.activity}" + if (reuse > 0) " (existing task $reuse)" else "")
+                    if (reuse > 0) withContext(Dispatchers.Main) { bringToFront(reuse) }
+                    true
+                }.getOrElse { e -> SpaceLog.e("share_into", t.pkg, t.userId, "share failed", e); false }
+            }
+            if (!ok) Toast.makeText(this@ShareIntoSpaceActivity, R.string.share_failed, Toast.LENGTH_LONG).show()
+            // keep this screen (and the share sheet's read grant) alive until the app's screen holds its own grant
+            delay(if (ok) 4000 else 0)
+            finish()
+        }
+    }
+
+    private fun bringToFront(taskId: Int) {
+        runCatching {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val t = am.appTasks.firstOrNull { (if (Build.VERSION.SDK_INT >= 29) it.taskInfo?.taskId else @Suppress("DEPRECATION") it.taskInfo?.persistentId) == taskId }
+            if (t != null) t.moveToFront() else am.moveTaskToFront(taskId, 0)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun streamOf(i: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM)
+
+    @Suppress("DEPRECATION")
+    private fun streamsOf(i: Intent): List<Uri>? =
+        if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun Picker(onDismiss: () -> Unit, onPick: (Target) -> Unit) {
+        val c = MaterialTheme.colorScheme
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+                Text(stringResource(R.string.share_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.share_sub), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                val list = targets
+                val op = opening
+                when {
+                    op != null -> Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.share_opening, op), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    list == null -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    list.isEmpty() -> Text(stringResource(R.string.share_none), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(list, key = { it.userId.toString() + "/" + it.pkg + "/" + it.activity }) { t -> TargetRow(t) { onPick(t) } }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TargetRow(t: Target, onClick: () -> Unit) {
+        val c = MaterialTheme.colorScheme
+        val tint = spaceColor(t.spaceColor)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surfaceContainerLow).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                if (t.icon != null) Image(t.icon.asImageBitmap(), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+                else Icon(painterResource(R.drawable.ms_apps), null, Modifier.size(44.dp), tint = c.onSurfaceVariant)
+                Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
+                    Text(t.spaceNumber.toString(), style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color.White)
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.spaceTitle, style = MaterialTheme.typography.bodySmall, color = tint, maxLines = 1)
+            }
+            Icon(painterResource(R.drawable.ms_send_to_mobile), null, tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
+    }
+}

@@ -82,7 +82,6 @@ object SpaceEngine {
         override fun isHideRoot(): Boolean = prefs.getBoolean("hide_root", false)
         override fun isDisableFlagSecure(): Boolean = prefs.getBoolean("allow_screenshots", false)
         override fun isEnableDaemonService(): Boolean = prefs.getBoolean("keep_alive", true)
-        override fun isUseVpnNetwork(): Boolean = false
         /** Never: Mi Parallel does not send logs anywhere. */
         override fun getLogSenderChatId(): String? = null
         override fun requestInstallPackage(file: File?, userId: Int): Boolean = false

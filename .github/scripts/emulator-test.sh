@@ -997,11 +997,187 @@ fi
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell wm size reset >/dev/null 2>&1; adb shell wm density reset >/dev/null 2>&1
 
+# ---- 1.12: Permission check, notifications from apps in the space, background-start fallback, an app's own
+#      "App info" -> Mi Parallel's page, share into a chosen app x space, "Opening <App>" splash. Screenshots of the
+#      new screens: $OUT/ui/v1120-*.png (phone-sized display). ----
+adb shell wm size 720x1520 >/dev/null 2>&1; adb shell wm density 320 >/dev/null 2>&1; sleep 2
+WH="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)"; SW="${WH%x*}"; SH="${WH#*x}"
+shot() { adb exec-out screencap -p > "$OUT/ui/v1120-$1.png" 2>/dev/null || true; }
+gl() { adb logcat -d -s MPGuestTest 2>/dev/null | tr -d '\r' | grep "$1" | sed "s/.*$1/$1/" | tail -${2:-1}; }
+front() { adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -m1 -E 'mResumedActivity|topResumedActivity|ResumedActivity:' | grep -oE '[a-z][a-z0-9_.]*/[^ }]+' | head -1; }
+home_mp() { adb shell input keyevent KEYCODE_HOME; sleep 1; adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 3; }
+shade_open() { adb shell cmd statusbar expand-notifications >/dev/null 2>&1; sleep 2; }
+shade_close() { adb shell cmd statusbar collapse >/dev/null 2>&1; sleep 1; }
+notif_dump() { adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' > "$1"; }
+call notifmute --arg "$GUEST" --extra on:b:true >/dev/null
+BAD0=$(grep -c 'Bad notification' "$OUT/logcat.txt")
+
+# (a) notifications posted by an app in the space: resource icons arrive as bitmaps, two tags with one id stay two
+#     notifications, the custom layout one is posted, "<App> · <Space>" sub-text, nothing "Bad notification".
+NOTIF_OK=0
+log "== notifications from an app in the space"
+home_mp; adb logcat -c || true
+log "notif probe: $(call guestact --arg NotifProbeActivity)"
+sleep 6
+notif_dump "$OUT/notif-1.txt"
+NP="$(gl GUEST_NOTIF)"
+NT=$(grep -c 'android.title=String (MP_NOTIF_' "$OUT/notif-1.txt"); NRES=$(grep -c 'typ=RESOURCE.*com.miladi.mptest' "$OUT/notif-1.txt")
+NSUB=$(grep -c 'android.subText=String (MP Guest Test · Space 1' "$OUT/notif-1.txt"); NBMP=$(grep -c 'typ=BITMAP' "$OUT/notif-1.txt")
+BAD=$(( $(grep -c 'Bad notification' "$OUT/logcat.txt") - BAD0 ))
+log "INFO notifications: guest=[$NP] titles=$NT bitmap_icons=$NBMP guest_resource_icons=$NRES subtext=$NSUB bad_notification(since 1.12 checks)=$BAD black_alive=$([ -n "$(black_pid)" ] && echo yes || echo no)"
+shade_open; shot notifications; uidump "$OUT/ui/v1120-notifications.xml"
+NTAP=no
+if uitap "$OUT/ui/v1120-notifications.xml" "MP_NOTIF_RES"; then sleep 6; gl GUEST_SECOND | grep -q 'from_notif=true' && NTAP=yes; fi
+shade_close
+log "INFO notification tap opens the app's screen in the space: $NTAP"
+[ "$NT" -ge 4 ] && [ "$NRES" = 0 ] && [ "$NSUB" -ge 1 ] && [ "$NBMP" -ge 1 ] && [ "$BAD" = 0 ] && [ -n "$(black_pid)" ] && NOTIF_OK=1
+log "RESULT notifications of an app in the space: 4 posted (tags kept), bitmap icons, '<App> · <Space>' sub-text, no Bad notification: $([ "$NOTIF_OK" = 1 ] && echo PASS || echo FAIL)"
+# (b) per-app notifications switch
+MUTE_OK=0
+log "notif off: $(call notifmute --arg "$GUEST" --extra on:b:false)"
+call guestact --arg NotifProbeActivity --extra k:s:only --extra v:s:MP_NOTIF_MUTED >/dev/null; sleep 5
+notif_dump "$OUT/notif-2.txt"
+M1=$(grep -c 'android.title=String (MP_NOTIF_MUTED' "$OUT/notif-2.txt")
+log "notif on: $(call notifmute --arg "$GUEST" --extra on:b:true)"
+call guestact --arg NotifProbeActivity --extra k:s:only --extra v:s:MP_NOTIF_UNMUTED >/dev/null; sleep 5
+notif_dump "$OUT/notif-3.txt"
+M2=$(grep -c 'android.title=String (MP_NOTIF_UNMUTED' "$OUT/notif-3.txt")
+MEV="$(call events --extra lines:i:80 | grep -cP '\tnotif_muted\t')"
+[ "$M1" = 0 ] && [ "$M2" -ge 1 ] && [ "$MEV" -ge 1 ] && MUTE_OK=1
+log "RESULT per-app notifications switch (off: not shown + notif_muted event, on: shown): $([ "$MUTE_OK" = 1 ] && echo PASS || echo FAIL) [off=$M1 on=$M2 events=$MEV]"
+
+# (c) background start: the app opens a screen 15 s after it went to the background (past Android's grace period).
+#     Either the system lets it open, or Mi Parallel posts "Tap to open <App>" and the tap opens that screen.
+BG_OK=0
+log "== background start fallback"
+home_mp; adb logcat -c || true
+log "bgstart: $(call guestact --arg BgStartActivity --extra delay:i:15000)"
+sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 25
+BGS="$(gl GUEST_BGSTART 2)"; BGSEC="$(gl GUEST_SECOND)"
+notif_dump "$OUT/notif-bg.txt"
+BGN=$(grep -c 'android.title=String (Tap to open MP Guest Test' "$OUT/notif-bg.txt")
+BGE="$(call events --extra lines:i:120 | grep -P '\tbg_start_blocked\t' | tail -1 | cut -f5,8 | cut -c1-200)"
+log "INFO background start: guest=[$BGS] second=[$BGSEC] fallback_notification=$BGN event=[$BGE] front=[$(front)]"
+BGWAY=none
+if echo "$BGSEC" | grep -q 'from_bg=true'; then BGWAY=opened_directly; BG_OK=1
+elif [ "$BGN" -ge 1 ]; then
+  shade_open; shot bgstart-notification; uidump "$OUT/ui/v1120-bgstart.xml"
+  if uitap "$OUT/ui/v1120-bgstart.xml" "Tap to open MP Guest Test"; then
+    sleep 8
+    gl GUEST_SECOND | grep -q 'from_bg=true' && { BGWAY=fallback_tap_opened; BG_OK=1; } || BGWAY=fallback_tap_no_screen
+  else BGWAY=fallback_not_tappable; fi
+  shade_close
+fi
+log "RESULT background start: the screen opens or 'Tap to open' brings it up ($BGWAY): $([ "$BG_OK" = 1 ] && echo PASS || echo FAIL)"
+call stop --arg "$GUEST" >/dev/null
+
+# (d) the app's own "App info" / notification settings open Mi Parallel's page for it (not the phone's app info)
+SETR_OK=1
+for A in details notif; do
+  log "== app settings from inside the space ($A)"
+  home_mp; adb logcat -c || true
+  if [ "$A" = notif ]; then call guestact --arg SettingsProbeActivity --extra k:s:action --extra v:s:notif >/dev/null
+  else call guestact --arg SettingsProbeActivity >/dev/null; fi
+  sleep 6
+  F="$(front)"; uidump "$OUT/ui/v1120-app-page-$A.xml"; shot "app-page-$A"
+  SE="$(call events --extra lines:i:60 | grep -P '\tsettings_route\t' | tail -1 | cut -f8 | cut -c1-160)"
+  log "INFO app settings ($A): guest=[$(gl GUEST_SETTINGS)] front=[$F] event=[$SE]"
+  ok=1
+  case "$F" in com.milad.miparallel/*MainActivity*) ;; *) ok=0;; esac
+  grep -q 'text="MP Guest Test"' "$OUT/ui/v1120-app-page-$A.xml" || ok=0
+  grep -q 'text="Notifications"' "$OUT/ui/v1120-app-page-$A.xml" || ok=0
+  log "RESULT app's own settings ($A) open Mi Parallel's page for the app in its space: $([ "$ok" = 1 ] && echo PASS || echo FAIL)"
+  [ "$ok" = 1 ] || SETR_OK=0
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+done
+
+# (e) share into a chosen app x space: text through the picker, then a file from an app on the phone (its own
+#     provider + read grant), which the app in the space must be able to read.
+SHARE_OK=1
+log "== share into the space"
+home_mp; adb logcat -c || true
+adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT MP_SHARE_HI -n "$HOST/com.milad.micloner.share.ShareIntoSpaceActivity" >/dev/null 2>&1
+sleep 5; uidump "$OUT/ui/v1120-share-picker.xml"; shot share-picker
+if uitap "$OUT/ui/v1120-share-picker.xml" "MP Guest Test"; then sleep 8; fi
+ST="$(gl GUEST_SHARE)"; log "INFO share text: guest=[$ST]"
+echo "$ST" | grep -q 'text=MP_SHARE_HI' || SHARE_OK=0
+log "RESULT share text into an app in the space (picker -> app): $(echo "$ST" | grep -q 'text=MP_SHARE_HI' && echo PASS || echo FAIL)"
+home_mp; adb logcat -c || true
+adb shell am start -n "$GUEST/.ShareOutActivity" >/dev/null 2>&1
+sleep 5; uidump "$OUT/ui/v1120-share-file.xml"
+if uitap "$OUT/ui/v1120-share-file.xml" "MP Guest Test"; then sleep 8; fi
+SF="$(gl GUEST_SHARE)"; shot share-received
+log "INFO share file: sender=[$(gl GUEST_SHAREOUT)] guest=[$SF] event=[$(call events --extra lines:i:60 | grep -P '\tshare_into\t' | tail -1 | cut -f8 | cut -c1-160)]"
+echo "$SF" | grep -q 'read=ok:hello-share' || SHARE_OK=0
+log "RESULT a file shared from a phone app is readable by the app in the space: $(echo "$SF" | grep -q 'read=ok:hello-share' && echo PASS || echo FAIL)"
+call stop --arg "$GUEST" >/dev/null
+
+# (f) "Opening <App>" launch splash (screenshot; text is checked when the dump catches it - informational)
+home_mp; call stop --arg "$GUEST" >/dev/null; sleep 1
+call guestact --arg MainActivity >/dev/null
+sleep 0.4; shot opening; uidump "$OUT/ui/v1120-opening.xml"
+log "INFO launch splash text: $(grep -o 'text="Opening[^"]*"' "$OUT/ui/v1120-opening.xml" 2>/dev/null | head -1) $(grep -o 'text="Space [0-9]*"' "$OUT/ui/v1120-opening.xml" 2>/dev/null | head -1)"
+sleep 4; call stop --arg "$GUEST" >/dev/null
+
+# (g) Permission check: the home row and the checklist; every row's Fix opens a screen the phone has; after the
+#     battery whitelist and "display over other apps" are granted the pending count drops by those two.
+PERM_OK=1
+log "== permission check"
+P0="$(call perms)"; log "perms before: $P0"
+for k in NOTIFICATIONS BATTERY OVERLAY STORAGE; do
+  echo "$P0" | grep -q " $k=" || { PERM_OK=0; log "  row $k missing"; }
+  echo "$P0" | grep -oE " $k=[A-Z]+(\(rec\))?@[^ ]+" | grep -q '@none' && { PERM_OK=0; log "  row $k: no settings screen resolves"; }
+done
+N0=$(echo "$P0" | grep -o 'pending=[0-9]*' | cut -d= -f2)
+EXP=0; echo "$P0" | grep -q ' BATTERY=MISSING' && EXP=$((EXP+1)); echo "$P0" | grep -q ' OVERLAY=MISSING' && EXP=$((EXP+1))
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 6
+uidump "$OUT/ui/v1120-perm-home.xml"; shot perm-home
+if [ "${N0:-0}" -gt 0 ]; then grep -q 'text="Permission check"' "$OUT/ui/v1120-perm-home.xml" || { PERM_OK=0; log "  home row not shown"; }; fi
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open permissions >/dev/null 2>&1; sleep 4
+uidump "$OUT/ui/v1120-perm-sheet.xml"; shot perm-sheet
+for t in "Notifications" "Unrestricted battery" "Display over other apps"; do grep -q "text=\"$t\"" "$OUT/ui/v1120-perm-sheet.xml" || { PERM_OK=0; log "  sheet row '$t' missing"; }; done
+# the battery row's Fix opens the system's battery screen / dialog (not checked for which one: it differs per API)
+if uitap "$OUT/ui/v1120-perm-sheet.xml" "Fix"; then sleep 3; log "INFO first Fix opened: $(front)"; shot perm-fix; adb shell input keyevent KEYCODE_BACK; sleep 2; fi
+adb shell cmd deviceidle whitelist +"$HOST" >/dev/null 2>&1; adb shell appops set "$HOST" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1
+P1="$(call perms)"; log "perms after battery whitelist + overlay: $P1"
+N1=$(echo "$P1" | grep -o 'pending=[0-9]*' | cut -d= -f2)
+[ "$((N0 - N1))" = "$EXP" ] || { PERM_OK=0; log "  pending $N0 -> $N1, expected a drop of $EXP"; }
+echo "$P1" | grep -q ' BATTERY=OK' && echo "$P1" | grep -q ' OVERLAY=OK' || PERM_OK=0
+adb shell am force-stop "$HOST"; sleep 1
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open permissions >/dev/null 2>&1; sleep 4; shot perm-sheet-after
+adb shell input keyevent KEYCODE_BACK; sleep 1
+log "RESULT Permission check: rows + fix screens resolve, home row, pending drops by $EXP after granting battery + overlay ($N0 -> $N1): $([ "$PERM_OK" = 1 ] && echo PASS || echo FAIL)"
+# settings entry + space settings switch + the app sheet's notifications switch (screenshots)
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open settings >/dev/null 2>&1; sleep 4; shot settings
+adb shell am start -n "$HOST/com.milad.micloner.MainActivity" --es open app --es log_pkg "$GUEST" --ei space_user 0 >/dev/null 2>&1; sleep 4; shot app-sheet
+adb shell input keyevent KEYCODE_BACK; sleep 1
+
+# (h) an app that is NOT installed on the phone (added from its APK file): its notifications must still render
+#     (its icon/layout only exist in Mi Parallel's private copy). Runs last: removes the test app from the phone.
+APKNOTIF_OK=skip
+log "== notifications of an app added from an APK file (not on the phone)"
+adb uninstall "$GUEST" >/dev/null 2>&1; sleep 3
+adb shell content write --uri "$URI/apk/guest-only.apk" < "$APKS/guest.apk" 2>&1 | tee -a "$SUMMARY"
+AA="$(call addApk --arg guest-only.apk --extra user:i:1)"; log "addApk to space 2: $AA"
+case "$AA" in *OK*)
+  APKNOTIF_OK=0; adb logcat -c || true
+  home_mp; log "notif probe space 2: $(call guestact --arg NotifProbeActivity --extra user:i:1)"
+  sleep 7; notif_dump "$OUT/notif-apk.txt"
+  AT=$(grep -c 'android.title=String (MP_NOTIF_' "$OUT/notif-apk.txt"); AS=$(grep -c 'android.subText=String (MP Guest Test · Space 2' "$OUT/notif-apk.txt")
+  ARES=$(grep -c 'typ=RESOURCE.*com.miladi.mptest' "$OUT/notif-apk.txt"); ABAD=$(( $(grep -c 'Bad notification' "$OUT/logcat.txt") - BAD0 ))
+  log "INFO APK-file app notifications: guest=[$(gl GUEST_NOTIF)] titles=$AT subtext=$AS guest_resource_icons=$ARES bad_notification(since 1.12 checks)=$ABAD fix events=[$(call events --extra lines:i:60 | grep -P '\tnotif_fix\t' | tail -2 | cut -f8 | tr '\n' '|' | cut -c1-200)]"
+  shade_open; shot notifications-apk-app; shade_close
+  [ "$AT" -ge 4 ] && [ "$AS" -ge 1 ] && [ "$ARES" = 0 ] && [ "$ABAD" = 0 ] && [ -n "$(black_pid)" ] && APKNOTIF_OK=1
+;; esac
+log "RESULT notifications of an app not installed on the phone render (bitmap icons, no Bad notification): $([ "$APKNOTIF_OK" = 0 ] && echo FAIL || echo "PASS ($APKNOTIF_OK)")"
+adb shell wm size reset >/dev/null 2>&1; adb shell wm density reset >/dev/null 2>&1
+
 log "== events"
 call events --extra lines:i:400 > "$OUT/events.txt"
 kill $LOGCAT_PID 2>/dev/null || true
 grep -E "MiParallel|MPGuestTest|AndroidRuntime|FATAL|hiddenapi|BlackBox|DEBUG" "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] addacct=$ADDACCT_OK gms_in_space=$GMSIN_OK brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
+log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$BYPASS_RUNS bypass_filtered=$BYPASS_OK addui=$ADDUI_OK addq=$ADDQ_OK profile=$PROFILE_OK reset=$RESET_OK group=$GROUP_OK alias=$ALIAS_OK role=$ROLE_OK iso=$ISO_OK upd_run=$UPD_RUN_OK upd_cold=$UPD_COLD_OK hang=$HANG_OK browsers=$BROWSERS_OK instsrc=$INSTSRC_OK vending=$VEND_OK lic=$LIC_OK locale_stable=$LOCSTAB_OK iso_churn=$ISO_CHURN_OK ui_labels=$UI_LABEL_OK appops=$APPOPS_OK manifest_rcv=$MANIFEST_RCV_OK receivers=$RCV_OK gms2=$GMS2_OK save_btn=$SAVE_BTN_OK fre_synthetic=$FRE_OK cromite_fre=$CROMITE_FRE_OK reset_space=$SRESET_OK pi=$PI_OK fakeloc=$FAKELOC_OK cache=$CACHE_OK layout=$LAYOUT_OK picker=$PICKER_OK pages=$PAGES_OK pages_gate_fail=[${PAGES_GATE_FAIL# }] fre_same_launch_fail=[${FRE_SAME_FAIL# }] addacct=$ADDACCT_OK gms_in_space=$GMSIN_OK notif=$NOTIF_OK mute=$MUTE_OK bg_start=$BG_OK settings_route=$SETR_OK share=$SHARE_OK perms=$PERM_OK apk_notif=$APKNOTIF_OK brave_relaunch=$BRAVE_RELAUNCH_OK/$BRAVE_RELAUNCH_DEATHS)"
 # The build is green only when the engine works with the bypass off (the default), the per-app locale
 # call succeeds (SDK 33+), the guest still runs with the bypass on, and Add works both through the real
 # button and under rapid repeated taps.
@@ -1015,4 +1191,6 @@ log "== done (guest ok=$GUEST_OK split=$SPLIT_OK locale=$LOCALE_OK bypass_runs=$
   && [ "$APPOPS_OK" = 1 ] && [ "$MANIFEST_RCV_OK" = 1 ] && [ "$RCV_OK" = 1 ] && [ "$GMS2_OK" = 1 ] && [ "$SAVE_BTN_OK" = 1 ] \
   && [ "$CROMITE_FRE_OK" != 0 ] && [ "$SRESET_OK" = 1 ] \
   && [ "$PI_OK" = 1 ] && [ "$FAKELOC_OK" = 1 ] && [ "$CACHE_OK" = 1 ] && [ "$LAYOUT_OK" = 1 ] && [ "$PICKER_OK" = 1 ] \
-  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ] && [ "$ADDACCT_OK" = 1 ] && [ "$GMSIN_OK" = 1 ]
+  && [ -z "$PAGES_GATE_FAIL" ] && [ -z "$FRE_SAME_FAIL" ] && [ "$ADDACCT_OK" = 1 ] && [ "$GMSIN_OK" = 1 ] \
+  && [ "$NOTIF_OK" = 1 ] && [ "$MUTE_OK" = 1 ] && [ "$BG_OK" = 1 ] && [ "$SETR_OK" = 1 ] && [ "$SHARE_OK" = 1 ] \
+  && [ "$PERM_OK" = 1 ] && [ "$APKNOTIF_OK" != 0 ]
