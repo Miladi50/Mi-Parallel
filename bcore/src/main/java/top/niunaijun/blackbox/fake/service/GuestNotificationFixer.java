@@ -79,6 +79,11 @@ public final class GuestNotificationFixer {
         px = Math.max(24, Math.min(px, 96));
         try {
             Icon small = n.getSmallIcon();
+            if (small == null && n.icon != 0) {
+                // only the legacy int was set: Mi Parallel's NotificationManager would read that id from ITS resources
+                small = Icon.createWithResource(ctx, n.icon);
+                setField(n, "mSmallIcon", small);
+            }
             Icon fixed = toBitmapIcon(ctx, small, host, px);
             if (fixed != small && fixed != null) setField(n, "mSmallIcon", fixed);
         } catch (Throwable t) {

@@ -1025,7 +1025,10 @@ NT=$(grep -c 'android.title=String (MP_NOTIF_' "$OUT/notif-1.txt"); NRES=$(grep 
 NSUB=$(grep -c 'android.subText=String (MP Guest Test · Space 1' "$OUT/notif-1.txt"); NBMP=$(grep -c 'typ=BITMAP' "$OUT/notif-1.txt")
 BAD=$(( $(grep -c 'Bad notification' "$OUT/logcat.txt") - BAD0 ))
 log "INFO notifications: guest=[$NP] titles=$NT bitmap_icons=$NBMP guest_resource_icons=$NRES subtext=$NSUB bad_notification(since 1.12 checks)=$BAD black_alive=$([ -n "$(black_pid)" ] && echo yes || echo no)"
-shade_open; shot notifications; uidump "$OUT/ui/v1120-notifications.xml"
+shade_open; uidump "$OUT/ui/v1120-notifications.xml"
+# 4+ notifications of one app are bundled by Android: open the bundle for the screenshot and the tap
+if uitap "$OUT/ui/v1120-notifications.xml" "Expand"; then sleep 2; uidump "$OUT/ui/v1120-notifications.xml"; fi
+shot notifications
 NTAP=no
 if uitap "$OUT/ui/v1120-notifications.xml" "MP_NOTIF_RES"; then sleep 6; gl GUEST_SECOND | grep -q 'from_notif=true' && NTAP=yes; fi
 shade_close
@@ -1052,7 +1055,7 @@ BG_OK=0
 log "== background start fallback"
 home_mp; adb logcat -c || true
 log "bgstart: $(call guestact --arg BgStartActivity --extra delay:i:15000)"
-sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 25
+sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 30
 BGS="$(gl GUEST_BGSTART 2)"; BGSEC="$(gl GUEST_SECOND)"
 notif_dump "$OUT/notif-bg.txt"
 BGN=$(grep -c 'android.title=String (Tap to open MP Guest Test' "$OUT/notif-bg.txt")
@@ -1112,12 +1115,19 @@ echo "$SF" | grep -q 'read=ok:hello-share' || SHARE_OK=0
 log "RESULT a file shared from a phone app is readable by the app in the space: $(echo "$SF" | grep -q 'read=ok:hello-share' && echo PASS || echo FAIL)"
 call stop --arg "$GUEST" >/dev/null
 
-# (f) "Opening <App>" launch splash (screenshot; text is checked when the dump catches it - informational)
-home_mp; call stop --arg "$GUEST" >/dev/null; sleep 1
-call guestact --arg MainActivity >/dev/null
-sleep 0.4; shot opening; uidump "$OUT/ui/v1120-opening.xml"
-log "INFO launch splash text: $(grep -o 'text="Opening[^"]*"' "$OUT/ui/v1120-opening.xml" 2>/dev/null | head -1) $(grep -o 'text="Space [0-9]*"' "$OUT/ui/v1120-opening.xml" 2>/dev/null | head -1)"
-sleep 4; call stop --arg "$GUEST" >/dev/null
+# (f) "Opening <App>" launch splash: a cold Firefox start (long enough to catch the splash); frames read by OCR
+#     (informational: the splash may already be gone on a fast emulator)
+SPL=org.mozilla.firefox; adb shell pm path "$SPL" >/dev/null 2>&1 || SPL="$GUEST"
+home_mp; call stop --arg "$SPL" >/dev/null; sleep 1
+call launch --arg "$SPL" --extra direct:b:true >/dev/null
+SPLASH=no
+for k in 1 2 3 4 5 6; do
+  adb exec-out screencap -p > "$OUT/ui/opening-$k.png" 2>/dev/null
+  if command -v tesseract >/dev/null 2>&1 && tesseract "$OUT/ui/opening-$k.png" - 2>/dev/null | grep -q 'Opening'; then cp "$OUT/ui/opening-$k.png" "$OUT/ui/v1120-opening.png"; SPLASH=yes; break; fi
+done
+[ "$SPLASH" = yes ] || cp "$OUT/ui/opening-1.png" "$OUT/ui/v1120-opening.png" 2>/dev/null
+log "INFO launch splash 'Opening <App>' caught in a frame ($SPL): $SPLASH"
+sleep 5; call stop --arg "$SPL" >/dev/null
 
 # (g) Permission check: the home row and the checklist; every row's Fix opens a screen the phone has; after the
 #     battery whitelist and "display over other apps" are granted the pending count drops by those two.

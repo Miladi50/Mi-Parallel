@@ -269,6 +269,12 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 notifOn = on
                 store.setNotificationsOn(app, on)
             }
+            // 1.12: the app's "App info" opens this page; its runtime permissions are Mi Parallel's own (one uid)
+            OptionRow(R.drawable.ms_shield, stringResource(R.string.nf_perms_title), stringResource(R.string.nf_perms_sub)) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
             OptionRow(R.drawable.ms_public, stringResource(R.string.space_device_profile),
                 store.profileNameOf(deviceProfile) ?: stringResource(R.string.space_device_profile_off)) { profilePicker = true }
             OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_location),

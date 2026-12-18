@@ -49,4 +49,6 @@
         <item quantity="one">%1$d مورد مانده</item>
         <item quantity="other">%1$d مورد مانده</item>
     </plurals>
+    <string name="nf_perms_title">دسترسی‌های برنامه</string>
+    <string name="nf_perms_sub">دوربین، میکروفون، موقعیت و بقیه بین همه برنامه‌های فضا مشترک است (اطلاعات برنامه می پارالل).</string>
 </resources>

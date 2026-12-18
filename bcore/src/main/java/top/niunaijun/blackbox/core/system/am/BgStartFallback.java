@@ -108,6 +108,7 @@ final class BgStartFallback {
                     .setSubText(label + " · " + space)
                     .setContentIntent(open)
                     .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
                     .setCategory(Notification.CATEGORY_REMINDER)
                     .setPriority(Notification.PRIORITY_HIGH)
                     .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)

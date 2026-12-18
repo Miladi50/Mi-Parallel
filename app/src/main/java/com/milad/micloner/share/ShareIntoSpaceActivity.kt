@@ -104,7 +104,11 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
         val out = ArrayList<Target>()
         val spaces = store.spaces.value
         spaces.forEachIndexed { index, s ->
-            val ris = runCatching { BlackBoxCore.getBPackageManager().queryIntentActivities(probe, 0, probe.type, s.id) }.getOrNull().orEmpty()
+            // the engine answers implicit queries per package only: ask each app of the space
+            val ris = store.apps.value?.get(s.id).orEmpty().flatMap { app ->
+                runCatching { BlackBoxCore.getBPackageManager().queryIntentActivities(Intent(probe).setPackage(app.packageName), 0, probe.type, s.id) }
+                    .getOrNull().orEmpty()
+            }
             val seen = HashSet<String>()
             for (ri in ris) {
                 val ai = ri.activityInfo ?: continue

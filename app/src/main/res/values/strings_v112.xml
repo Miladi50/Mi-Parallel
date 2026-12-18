@@ -49,4 +49,6 @@
         <item quantity="one">%1$d pending</item>
         <item quantity="other">%1$d pending</item>
     </plurals>
+    <string name="nf_perms_title">App permissions</string>
+    <string name="nf_perms_sub">Camera, microphone, location and the rest are shared by all apps in the space (Mi Parallel's App info).</string>
 </resources>

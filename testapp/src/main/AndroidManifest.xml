@@ -54,6 +54,7 @@
         <!-- 1.12: notifications, background start, App info, share into / out of the space -->
         <activity android:name=".NotifProbeActivity" android:exported="true" />
         <activity android:name=".BgStartActivity" android:exported="true" />
+        <receiver android:name=".BgStartActivity$Receiver" android:exported="false" />
         <activity android:name=".SettingsProbeActivity" android:exported="true" />
         <activity android:name=".ShareRecvActivity" android:exported="true">
             <intent-filter>
