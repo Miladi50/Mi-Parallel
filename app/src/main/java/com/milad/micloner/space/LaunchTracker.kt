@@ -84,7 +84,7 @@ class LaunchTracker(private val context: Context, private val scope: CoroutineSc
                 }
                 "failed" -> { put(k, LaunchUi(1f, failed = true, error = st.second)); return }
                 "crashed" -> {
-                    val parts = st.second.split('|')
+                    val parts = st.second.split('|', limit = 2)
                     put(k, LaunchUi(1f, failed = true, error = parts[0], crashFile = parts.getOrNull(1)))
                     return
                 }

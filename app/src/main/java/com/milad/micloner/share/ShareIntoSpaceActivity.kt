@@ -49,16 +49,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
+import com.milad.micloner.core.PinHash
 import com.milad.micloner.data.AppSettings
 import com.milad.micloner.space.SpaceStore
+import com.milad.micloner.ui.components.PinPad
 import com.milad.micloner.ui.space.spaceColor
 import com.milad.micloner.ui.theme.MiParallelTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.niunaijun.blackbox.BlackBoxCore
@@ -77,6 +85,10 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
 
     private var targets by mutableStateOf<List<Target>?>(null)
     private var opening by mutableStateOf<String?>(null)
+    private var pinPrompt by mutableStateOf<String?>(null)
+    private var pinError by mutableStateOf<String?>(null)
+    private var pinVerified = false
+    private var pendingAfterPin: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -88,15 +100,71 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.space_unavailable_short, Toast.LENGTH_LONG).show()
             finish(); return
         }
-        lifecycleScope.launch { targets = withContext(Dispatchers.IO) { findTargets(store, src) } }
+        lifecycleScope.launch {
+            val s = app.graph.settings.settings.first()
+            if (s.lockPin != null) {
+                pinPrompt = s.lockPin
+                pendingAfterPin = { lifecycleScope.launch { targets = withContext(Dispatchers.IO) { findTargets(store, src) } } }
+            } else {
+                targets = withContext(Dispatchers.IO) { findTargets(store, src) }
+            }
+        }
         setContent {
             val settings by app.graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
             val themeId by app.graph.v150.theme.collectAsStateWithLifecycle()
             val myThemes by app.graph.v150.myThemes.collectAsStateWithLifecycle()
             MiParallelTheme(settings, themeId, myThemes) {
-                Picker(onDismiss = { if (opening == null) finish() }, onPick = { t -> open(src, t) })
+                val requiredPin = pinPrompt
+                if (requiredPin != null) {
+                    PinOverlay(requiredPin, onOk = {
+                        pinVerified = true
+                        pinPrompt = null
+                        pinError = null
+                        val next = pendingAfterPin
+                        pendingAfterPin = null
+                        next?.invoke()
+                    }, onCancel = { finish() })
+                } else {
+                    Picker(onDismiss = { if (opening == null) finish() }, onPick = { t -> confirmAndOpen(store, settings.lockPin, src, t) })
+                }
             }
         }
+    }
+
+    private fun confirmAndOpen(store: SpaceStore, globalPin: String?, src: Intent, t: Target) {
+        if (opening != null) return
+        if (!store.isLocked(t.pkg, t.userId)) {
+            open(src, t)
+            return
+        }
+        val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+        if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
+            when {
+                pinVerified -> open(src, t)
+                globalPin != null -> {
+                    pinPrompt = globalPin
+                    pendingAfterPin = { open(src, t) }
+                }
+                else -> {
+                    Toast.makeText(this, R.string.space_lock_no_screen_lock, Toast.LENGTH_LONG).show()
+                    finish()
+                }
+            }
+            return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { open(src, t) }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                // Keep picker open only on cancel; deny launch.
+            }
+        })
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle(getString(R.string.space_lock_title))
+                .setSubtitle(t.label)
+                .setAllowedAuthenticators(auth)
+                .build()
+        )
     }
 
     private suspend fun findTargets(store: SpaceStore, src: Intent): List<Target> {
@@ -145,35 +213,82 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
         }
     }
 
+    private fun isBlockedHostAuthority(authority: String): Boolean {
+        val norm = authority.substringAfterLast('@').substringBefore(':').lowercase(java.util.Locale.ROOT)
+        val hostPkg = packageName.lowercase(java.util.Locale.ROOT)
+        val copyAuth = ShareCopyProvider.authority(this).lowercase(java.util.Locale.ROOT)
+        if (norm == copyAuth) return false
+        return norm == hostPkg || norm.startsWith("$hostPkg.")
+    }
+
     /**
      * The intent for the chosen app: the share sheet's intent, with every shared file of a phone app's provider
      * copied into Mi Parallel (ShareCopyProvider) - the app in the space cannot reach the phone app's provider, and
      * when that app is in the space too, its authority would point at the space's copy. MediaStore items stay as
-     * they are (the space reaches MediaStore; the read grant is carried by the engine).
+     * they are (the space reaches MediaStore; the read grant is carried by the engine). Host-private authorities
+     * (e.g. FileProvider reports/update APKs) are strictly refused to prevent confused-deputy exfiltration.
      */
     private fun buildTarget(src: Intent, t: Target): Intent {
         ShareCopyProvider.prune(this)
         val copied = HashMap<Uri, Uri>()
-        fun map(u: Uri): Uri {
-            if (u.scheme != "content" || u.authority == null || u.authority == "media" || u.authority == ShareCopyProvider.authority(this)) return u
+        var readOnlyOnly = false
+        val copyAuth = ShareCopyProvider.authority(this).lowercase(java.util.Locale.ROOT)
+        fun map(u: Uri): Uri? {
+            val scheme = u.scheme?.lowercase(java.util.Locale.ROOT)
+            val auth = u.authority
+            if (scheme == "content" && auth != null && isBlockedHostAuthority(auth)) {
+                SpaceLog.w("share_into", t.pkg, t.userId, "blocked host-private URI authority: $auth", null)
+                readOnlyOnly = true
+                return null
+            }
+            val normAuth = auth?.substringAfterLast('@')?.substringBefore(':')?.lowercase(java.util.Locale.ROOT)
+            if (scheme != "content" || normAuth == null || normAuth == "media" || normAuth == copyAuth) return u
             copied[u]?.let { return it }
             val c = ShareCopyProvider.copyIn(this, u, src.type)
-            if (c == null) { SpaceLog.w("share_into", t.pkg, t.userId, "could not copy ${u.authority} item, passing it as is", null); return u }
+            if (c == null) {
+                SpaceLog.w("share_into", t.pkg, t.userId, "could not copy $auth item, passing it as is", null)
+                readOnlyOnly = true
+                return u
+            }
             copied[u] = c
+            readOnlyOnly = true
             return c
         }
         val target = Intent(src.action)
         target.type = src.type
-        src.extras?.let { target.putExtras(it) }
+        src.extras?.let { raw ->
+            val safe = Bundle(raw)
+            val drop = safe.keySet().filter {
+                it == Intent.EXTRA_STREAM || it.startsWith("_B_|") || it.startsWith("_Black_|") || it.startsWith("com.milad.")
+            }
+            drop.forEach { safe.remove(it) }
+            target.putExtras(safe)
+        }
         val uris = ArrayList<Uri>()
-        if (src.action == Intent.ACTION_SEND) streamOf(src)?.let { val m = map(it); uris += m; target.putExtra(Intent.EXTRA_STREAM, m) }
-        else streamsOf(src)?.let { l -> val m = ArrayList(l.map { map(it) }); uris += m; target.putParcelableArrayListExtra(Intent.EXTRA_STREAM, m) }
+        if (src.action == Intent.ACTION_SEND) {
+            streamOf(src)?.let { s ->
+                val m = map(s)
+                if (m != null) { uris += m; target.putExtra(Intent.EXTRA_STREAM, m) }
+            }
+        } else {
+            streamsOf(src)?.let { l ->
+                val m = ArrayList(l.mapNotNull { map(it) })
+                uris += m
+                if (m.isNotEmpty()) target.putParcelableArrayListExtra(Intent.EXTRA_STREAM, m)
+            }
+        }
         var clip: ClipData? = null
         val srcClip = src.clipData
         if (srcClip != null) {
             for (k in 0 until srcClip.itemCount) {
                 val it0 = srcClip.getItemAt(k)
-                val item = if (it0.uri != null) ClipData.Item(it0.text, it0.intent, map(it0.uri)) else it0
+                val item = if (it0.uri != null) {
+                    val mapped = map(it0.uri) ?: continue
+                    ClipData.Item(it0.text, null, mapped)
+                } else {
+                    if (it0.text == null && it0.htmlText == null) continue
+                    ClipData.Item(it0.text, it0.htmlText)
+                }
                 clip = clip?.also { it.addItem(item) } ?: ClipData(srcClip.description, item)
             }
         } else {
@@ -181,7 +296,12 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
         }
         if (clip != null) target.clipData = clip
         target.component = ComponentName(t.pkg, t.activity)
-        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or (src.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)))
+        val grantFlags = if (readOnlyOnly || copied.isNotEmpty()) {
+            src.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+        } else {
+            src.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or grantFlags)
         if (clip != null) target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (copied.isNotEmpty()) SpaceLog.i("share_into", t.pkg, t.userId, "copied ${copied.size} file(s) from the phone app's provider into Mi Parallel")
         return target
@@ -190,7 +310,7 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
     private fun bringToFront(taskId: Int) {
         runCatching {
             val am = getSystemService(android.app.ActivityManager::class.java)
-            val t = am.appTasks.firstOrNull { (if (Build.VERSION.SDK_INT >= 29) it.taskInfo?.taskId else @Suppress("DEPRECATION") it.taskInfo?.persistentId) == taskId }
+            val t = am.appTasks.firstOrNull { (if (Build.VERSION.SDK_INT >= 29) it.taskInfo?.taskId else @Suppress("DEPRECATION") it.taskInfo?.id) == taskId }
             if (t != null) t.moveToFront() else am.moveTaskToFront(taskId, 0)
         }
     }
@@ -202,6 +322,23 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun streamsOf(i: Intent): List<Uri>? =
         if (Build.VERSION.SDK_INT >= 33) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun PinOverlay(stored: String, onOk: () -> Unit, onCancel: () -> Unit) {
+        val wrong = stringResource(R.string.lock_wrong_pin)
+        ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                PinPad(
+                    title = stringResource(R.string.lock_enter_pin),
+                    subtitle = stringResource(R.string.share_title),
+                    length = 4,
+                    error = pinError,
+                    onSubmit = { pin -> if (PinHash.verify(pin, stored)) { onOk(); true } else { pinError = wrong; false } },
+                )
+            }
+        }
+    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable

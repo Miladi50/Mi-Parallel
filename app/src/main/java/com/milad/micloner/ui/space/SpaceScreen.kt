@@ -132,8 +132,12 @@ fun launchInSpace(context: Context, store: SpaceStore, app: SpaceApp) {
         store.launches.launch(app.packageName, app.userId)
         return
     }
-    runCatching { context.startActivity(store.launchIntent(app.packageName, app.userId)) }
-        .onFailure { Toast.makeText(context, R.string.space_launch_failed, Toast.LENGTH_LONG).show() }
+    runCatching {
+        context.startActivity(
+            store.launchIntent(app.packageName, app.userId)
+                .putExtra(com.milad.micloner.space.SpaceLaunchActivity.EXTRA_APP_PIN_UNLOCKED, true)
+        )
+    }.onFailure { Toast.makeText(context, R.string.space_launch_failed, Toast.LENGTH_LONG).show() }
 }
 
 /**
@@ -390,10 +394,10 @@ fun SpaceScreen(
                 onNone = { selection = emptySet() },
                 onStop = {
                     val targets = selectedApps
-                    scope.launch {
+                    exitSelect()
+                    store.launchDetached {
                         val n = store.stopAll(targets)
-                        Toast.makeText(context, context.getString(R.string.space_group_stopped, n), Toast.LENGTH_SHORT).show()
-                        exitSelect()
+                        Toast.makeText(context.applicationContext, context.getString(R.string.space_group_stopped, n), Toast.LENGTH_SHORT).show()
                     }
                 },
                 onClear = { groupConfirm = "clear" },
@@ -416,14 +420,14 @@ fun SpaceScreen(
             confirmButton = {
                 TextButton(onClick = {
                     groupConfirm = null
-                    scope.launch {
+                    exitSelect()
+                    store.launchDetached {
                         if (what == "remove") {
                             store.removeAll(targets)
                         } else {
                             val done = store.clearAll(targets)
-                            Toast.makeText(context, context.getString(R.string.space_group_cleared, done), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context.applicationContext, context.getString(R.string.space_group_cleared, done), Toast.LENGTH_SHORT).show()
                         }
-                        exitSelect()
                     }
                 }) { Text(stringResource(if (what == "remove") R.string.space_group_remove else R.string.space_group_clear), color = c.error) }
             },
@@ -510,14 +514,21 @@ fun SpaceScreen(
             title = stringResource(R.string.space_rename),
             initial = spaceTitle(t),
             onDismiss = { renameTarget = null },
-            onOk = { name -> renameTarget = null; scope.launch { store.renameSpace(t.id, name) } },
+            onOk = { name -> renameTarget = null; store.launchDetached { store.renameSpace(t.id, name) } },
         )
     }
     if (newSpace) NameDialog(
         title = stringResource(R.string.space_new_title),
         initial = stringResource(R.string.space_default_name, (spaces.maxOfOrNull { it.id } ?: 0) + 2),
         onDismiss = { newSpace = false },
-        onOk = { name -> newSpace = false; scope.launch { val id = store.createSpace(name); selected = id; store.selectedSpace = id } },
+        onOk = { name ->
+            newSpace = false
+            store.launchDetached {
+                val id = store.createSpace(name)
+                if (id >= 0) { selected = id; store.selectedSpace = id }
+                else Toast.makeText(context.applicationContext, R.string.space_unavailable_short, Toast.LENGTH_SHORT).show()
+            }
+        },
     )
 }
 

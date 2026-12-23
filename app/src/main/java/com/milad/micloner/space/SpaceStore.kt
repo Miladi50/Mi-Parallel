@@ -106,14 +106,15 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     // ---- metadata ---------------------------------------------------------------------------------------------
 
-    private fun meta(): JSONObject = runCatching { JSONObject(prefs.getString("meta", "{}")!!) }.getOrDefault(JSONObject())
-    private fun saveMeta(o: JSONObject) { prefs.edit().putString("meta", o.toString()).apply() }
+    private val metaLock = Any()
+    private fun meta(): JSONObject = synchronized(metaLock) { runCatching { JSONObject(prefs.getString("meta", "{}")!!) }.getOrDefault(JSONObject()) }
+    private fun saveMeta(o: JSONObject) = synchronized(metaLock) { prefs.edit().putString("meta", o.toString()).apply() }
     private fun spaceMeta(id: Int): JSONObject = meta().optJSONObject("s$id") ?: JSONObject()
     private fun appMeta(userId: Int, pkg: String): JSONObject = meta().optJSONObject("a$userId/$pkg") ?: JSONObject()
-    private fun editApp(userId: Int, pkg: String, f: (JSONObject) -> Unit) {
+    private fun editApp(userId: Int, pkg: String, f: (JSONObject) -> Unit) = synchronized(metaLock) {
         val m = meta(); val a = m.optJSONObject("a$userId/$pkg") ?: JSONObject(); f(a); m.put("a$userId/$pkg", a); saveMeta(m)
     }
-    private fun editSpace(id: Int, f: (JSONObject) -> Unit) {
+    private fun editSpace(id: Int, f: (JSONObject) -> Unit) = synchronized(metaLock) {
         val m = meta(); val s = m.optJSONObject("s$id") ?: JSONObject(); f(s); m.put("s$id", s); saveMeta(m)
     }
 
@@ -192,11 +193,17 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     // ---- spaces -----------------------------------------------------------------------------------------------
 
     suspend fun createSpace(name: String): Int = withContext(Dispatchers.IO) {
-        val ids = _spaces.value.map { it.id }
-        val id = (0..ids.size + 1).first { it !in ids }
-        runCatching { BlackBoxCore.get().createUser(id) }
-        editSpace(id) { it.put("name", name); it.put("color", id % SPACE_COLORS) }
-        refresh(); id
+        val id = lock.withLock {
+            val core = BlackBoxCore.get()
+            val ids = runCatching { core.users }.getOrNull().orEmpty().map { it.id }.toSet()
+            val next = (0..ids.size + 1).first { it !in ids }
+            val created = runCatching { core.createUser(next) }.getOrNull() != null
+            if (!created) return@withLock -1
+            editSpace(next) { it.put("name", name); it.put("color", next % SPACE_COLORS) }
+            next
+        }
+        if (id >= 0) refresh()
+        id
     }
 
     suspend fun renameSpace(id: Int, name: String) = withContext(Dispatchers.IO) { editSpace(id) { it.put("name", name) }; refresh() }
@@ -207,7 +214,12 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         val core = BlackBoxCore.get()
         _apps.value?.get(id).orEmpty().forEach { a -> runCatching { core.uninstallPackageAsUser(a.packageName, id) }; removeShortcut(a) }
         if (id != 0) runCatching { core.deleteUser(id) }
-        val m = meta(); m.remove("s$id"); m.keys().asSequence().toList().filter { it.startsWith("a$id/") }.forEach { m.remove(it) }; saveMeta(m)
+        synchronized(metaLock) {
+            val m = meta()
+            m.remove("s$id")
+            m.keys().asSequence().toList().filter { it.startsWith("a$id/") }.forEach { m.remove(it) }
+            saveMeta(m)
+        }
         if (selectedSpace == id) selectedSpace = 0
         refresh()
     }
@@ -222,7 +234,11 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         try {
             val r = BlackBoxCore.get().installPackageAsUser(pkg, userId)
             if (r != null && r.success) {
-                editSpace(userId) { s -> val a = s.optJSONArray("order") ?: JSONArray(); a.put(pkg); s.put("order", a) }
+                editSpace(userId) { s ->
+                    val a = s.optJSONArray("order") ?: JSONArray()
+                    if ((0 until a.length()).none { a.optString(it) == pkg }) a.put(pkg)
+                    s.put("order", a)
+                }
                 AddResult.Ok(pkg)
             } else AddResult.Failed(pkg, r?.msg ?: "unknown")
         } catch (t: Throwable) {
@@ -237,7 +253,13 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         try {
             val r = BlackBoxCore.get().installPackageAsUser(apk, userId)
             if (r != null && r.success) {
-                r.packageName?.let { pkg -> editSpace(userId) { s -> val a = s.optJSONArray("order") ?: JSONArray(); a.put(pkg); s.put("order", a) } }
+                r.packageName?.let { pkg ->
+                    editSpace(userId) { s ->
+                        val a = s.optJSONArray("order") ?: JSONArray()
+                        if ((0 until a.length()).none { a.optString(it) == pkg }) a.put(pkg)
+                        s.put("order", a)
+                    }
+                }
                 AddResult.Ok(r.packageName ?: apk.name)
             } else AddResult.Failed(apk.name, r?.msg ?: "unknown")
         } catch (t: Throwable) {
@@ -256,10 +278,24 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     suspend fun clearData(app: SpaceApp) = withContext(Dispatchers.IO) { runCatching { BlackBoxCore.get().clearPackage(app.packageName, app.userId) }; Unit }
 
+    private fun removeAppMeta(userId: Int, pkg: String) = synchronized(metaLock) {
+        val m = meta()
+        m.remove("a$userId/$pkg")
+        m.optJSONObject("s$userId")?.optJSONArray("order")?.let { arr ->
+            val kept = JSONArray()
+            for (i in 0 until arr.length()) {
+                val p = arr.optString(i)
+                if (p.isNotBlank() && p != pkg) kept.put(p)
+            }
+            m.optJSONObject("s$userId")?.put("order", kept)
+        }
+        saveMeta(m)
+    }
+
     suspend fun remove(app: SpaceApp) = withContext(Dispatchers.IO) {
         runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }
         removeShortcut(app)
-        val m = meta(); m.remove("a${app.key}"); saveMeta(m)
+        removeAppMeta(app.userId, app.packageName)
         refresh()
     }
 
@@ -331,7 +367,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         for (app in apps) {
             runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }.onSuccess { n++ }
             removeShortcut(app)
-            val m = meta(); m.remove("a${app.key}"); saveMeta(m)
+            removeAppMeta(app.userId, app.packageName)
         }
         refresh()
         n
@@ -392,33 +428,38 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     // ---- 1.11: storage of one app inside its space -------------------------------------------------------------
 
-    data class AppStorage(val data: Long, val cache: Long, val external: Long) {
+    data class AppStorage(val data: Long, val cache: Long, val external: Long, val internalCache: Long = 0L) {
         val total: Long get() = data + external
+        /** Internal app data excluding internal cache (never subtracting external cache from internal data). */
+        val appData: Long get() = (data - internalCache).coerceAtLeast(0L)
     }
 
     private fun dirSize(f: java.io.File?): Long = runCatching {
         if (f == null || !f.exists()) 0L else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0L)
 
-    /** Bytes the app uses in this space: its data dir (incl. cache), its cache dirs alone, and its external dir + OBB. */
+    /** Bytes the app uses in this space: its data dir (incl. internal cache), its total cache dirs, and its external dir + OBB. */
     suspend fun storageOf(app: SpaceApp): AppStorage = withContext(Dispatchers.IO) {
         val data = dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(app.packageName, app.userId)) +
             dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getDeDataDir(app.packageName, app.userId))
-        val cache = cacheDirs(app).sumOf { dirSize(it) }
+        val intCache = internalCacheDirs(app).sumOf { dirSize(it) }
+        val extCache = dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataCacheDir(app.packageName, app.userId))
         val ext = dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataDir(app.packageName, app.userId)) +
             dirSize(top.niunaijun.blackbox.core.env.BEnvironment.getExternalObbDir(app.packageName, app.userId))
-        AppStorage(data, cache, ext)
+        AppStorage(data = data, cache = intCache + extCache, external = ext, internalCache = intCache)
     }
 
-    private fun cacheDirs(app: SpaceApp): List<java.io.File> {
+    private fun internalCacheDirs(app: SpaceApp): List<java.io.File> {
         val d = top.niunaijun.blackbox.core.env.BEnvironment.getDataDir(app.packageName, app.userId)
         val de = top.niunaijun.blackbox.core.env.BEnvironment.getDeDataDir(app.packageName, app.userId)
         return listOf(
             java.io.File(d, "cache"), java.io.File(d, "code_cache"),
             java.io.File(de, "cache"), java.io.File(de, "code_cache"),
-            top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataCacheDir(app.packageName, app.userId),
         )
     }
+
+    private fun cacheDirs(app: SpaceApp): List<java.io.File> =
+        internalCacheDirs(app) + top.niunaijun.blackbox.core.env.BEnvironment.getExternalDataCacheDir(app.packageName, app.userId)
 
     /** Empties the app's cache folders only (logins, settings and files stay). Returns the bytes freed. */
     suspend fun clearCache(app: SpaceApp): Long = withContext(Dispatchers.IO) {
@@ -427,8 +468,10 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         for (dir in cacheDirs(app)) {
             if (!dir.isDirectory) continue
             dir.listFiles()?.forEach { child ->
-                val size = dirSize(child)
-                if (child.deleteRecursively()) freed += size
+                val before = dirSize(child)
+                child.deleteRecursively()
+                val after = dirSize(child)
+                freed += (before - after).coerceAtLeast(0L)
             }
         }
         runCatching { top.niunaijun.blackbox.utils.SpaceLog.i("cache_cleared", app.packageName, app.userId, "freed $freed bytes") }
