@@ -97,6 +97,20 @@ public class BLocation implements Parcelable {
         location.setBearing(mBearing);
         location.setAccuracy(40f);
         location.setTime(System.currentTimeMillis());
+        try {
+            location.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());
+        } catch (Throwable ignored) {
+        }
+        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideMockLocation()) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    location.setMock(false);
+                } else {
+                    Location.class.getMethod("setIsFromMockProvider", boolean.class).invoke(location, false);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         Bundle extraBundle = new Bundle();
         
         int satelliteCount = 10;

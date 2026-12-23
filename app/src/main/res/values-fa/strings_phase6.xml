@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Engine Phase B (v1.15.0) -->
+    <string name="eng_android_id_title">شناسه Android ID مستقل برای هر فضا</string>
+    <string name="eng_android_id_sub">به هر فضا یک Android ID جدا می‌دهد. اگر قبلاً در برنامه‌ای لاگین کرده‌اید خاموش نگه دارید.</string>
+    <string name="eng_incognito_kb_title">کیبورد ناشناس</string>
+    <string name="eng_incognito_kb_sub">از کیبورد می‌خواهد کلماتی که داخل فضا تایپ می‌شوند را یاد نگیرد و ذخیره نکند.</string>
+    <string name="eng_hide_capture_title">مخفی‌کردن تشخیص اسکرین‌شات و ضبط صفحه</string>
+    <string name="eng_hide_capture_sub">در اندروید ۱۴ به بالا مانع مطلع شدن برنامه‌ها از اسکرین‌شات یا فیلم‌برداری صفحه می‌شود.</string>
+    <string name="eng_hide_vpn_title">مخفی‌کردن وضعیت VPN</string>
+    <string name="eng_hide_vpn_sub">پرچم VPN اندروید را از برنامه‌های داخل فضا مخفی می‌کند (سایت‌ها همچنان IP وی‌پی‌ان را می‌بینند).</string>
+    <string name="eng_hide_mock_title">مخفی‌کردن برچسب لوکیشن جعلی</string>
+    <string name="eng_hide_mock_sub">موقعیت GPS جعلی را به‌عنوان موقعیت عادی به برنامه‌های داخل فضا گزارش می‌دهد.</string>
+    <string name="eng_force_dark_title">حالت تاریک اجباری</string>
+    <string name="eng_force_dark_sub">برای برنامه‌های داخل فضا حالت تاریک درخواست می‌کند (پشتیبانی Force Dark در اندروید ۱۰+).</string>
+    <string name="eng_block_autostart_title">جلوگیری از اجرای خودکار</string>
+    <string name="eng_block_autostart_sub">مانع بیدارشدن برنامه‌های فضا هنگام روشن شدن گوشی یا به‌روزرسانی می‌شود.</string>
+
+    <string name="space_prefs_section">نمایش و منطقه (این فضا)</string>
+    <string name="space_lang_label">زبان</string>
+    <string name="space_lang_auto">پیش‌فرض</string>
+    <string name="space_tz_label">منطقه زمانی</string>
+    <string name="space_tz_auto">سیستم</string>
+    <string name="space_orient_label">جهت صفحه</string>
+    <string name="space_orient_auto">خودکار</string>
+    <string name="space_orient_portrait">عمودی</string>
+    <string name="space_orient_landscape">افقی</string>
+    <string name="space_font_label">اندازه فونت</string>
+    <string name="space_font_auto">سیستم</string>
+</resources>

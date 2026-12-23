@@ -524,6 +524,17 @@ public class BActivityThread extends IBActivityThread.Stub {
         top.niunaijun.blackbox.core.env.ApkConsistencyProbe.run(packageContext, applicationInfo, loadedApk, packageName, getUserId());
         // 1.7: default locale as the guest's own process would have it, before any guest code (Chrome Dev locale kill)
         top.niunaijun.blackbox.core.env.GuestLocale.align(packageContext, packageName, getUserId());
+        try {
+            String forcedTz = top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceTz(getUserId());
+            if (forcedTz != null && !forcedTz.isEmpty()) {
+                java.util.TimeZone tz = java.util.TimeZone.getTimeZone(forcedTz);
+                java.util.TimeZone.setDefault(tz);
+                android.system.Os.setenv("TZ", tz.getID(), true);
+                SpaceLog.i("timezone", packageName, getUserId(), "forced space timezone -> " + tz.getID());
+            }
+        } catch (Throwable t) {
+            Slog.w(TAG, "space timezone failed: " + t.getMessage());
+        }
 
         AppBindData bindData = new AppBindData();
         bindData.appInfo = applicationInfo;

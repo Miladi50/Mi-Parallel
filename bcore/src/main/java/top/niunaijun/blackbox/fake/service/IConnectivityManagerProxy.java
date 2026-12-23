@@ -335,15 +335,16 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
                     
                     Object result = method.invoke(who, args);
                     if (result != null) {
-                        
                         try {
                             Method addCapabilityMethod = result.getClass().getMethod("addCapability", int.class);
                             addCapabilityMethod.setAccessible(true);
-                            addCapabilityMethod.invoke(result, 12); 
-                            addCapabilityMethod.invoke(result, 16); 
+                            addCapabilityMethod.invoke(result, 12);
+                            addCapabilityMethod.invoke(result, 16);
                         } catch (Exception e) {
-                             
                             e.printStackTrace();
+                        }
+                        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideVpn()) {
+                            scrubVpnCapabilities(result);
                         }
                         return result;
                     }
@@ -361,7 +362,29 @@ public class IConnectivityManagerProxy extends BinderInvocationStub {
                     Slog.w(TAG, "Error creating NetworkCapabilities: " + e.getMessage());
                 }
             }
-            return method.invoke(who, args);
+            Object fallback = method.invoke(who, args);
+            if (fallback != null && top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideVpn()) {
+                scrubVpnCapabilities(fallback);
+            }
+            return fallback;
+        }
+    }
+
+    private static void scrubVpnCapabilities(Object nc) {
+        if (nc == null) return;
+        boolean removed = false;
+        try {
+            Method rmTransport = nc.getClass().getMethod("removeTransportType", int.class);
+            rmTransport.invoke(nc, android.net.NetworkCapabilities.TRANSPORT_VPN);
+            removed = true;
+        } catch (Throwable ignored) {
+        }
+        if (removed) {
+            try {
+                Method addCap = nc.getClass().getMethod("addCapability", int.class);
+                addCap.invoke(nc, android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
+            } catch (Throwable ignored) {
+            }
         }
     }
 

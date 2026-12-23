@@ -113,7 +113,59 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         if (info.theme != 0) {
             activity.getTheme().applyStyle(info.theme, true);
         }
-        ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
+        applySpaceUiOverrides(activity, info);
+    }
+
+    private static void applySpaceUiOverrides(Activity activity, ActivityInfo info) {
+        int userId = BActivityThread.getUserId();
+        boolean forceDark = top.niunaijun.blackbox.core.env.SpaceUiConfig.isForceDark();
+        float fontScale = top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceFontScale(userId);
+        String lang = top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceLang(userId);
+        int orient = top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceOrientation(userId);
+
+        if (forceDark || fontScale > 0f || (lang != null && !lang.isEmpty())) {
+            try {
+                android.content.res.Resources res = activity.getResources();
+                android.content.res.Configuration cfg = new android.content.res.Configuration(res.getConfiguration());
+                boolean changed = false;
+                if (forceDark) {
+                    int night = android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                    if ((cfg.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) != night) {
+                        cfg.uiMode = (cfg.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK) | night;
+                        changed = true;
+                    }
+                }
+                if (fontScale > 0f && Math.abs(cfg.fontScale - fontScale) > 0.01f) {
+                    cfg.fontScale = fontScale;
+                    changed = true;
+                }
+                if (lang != null && !lang.isEmpty() && android.os.Build.VERSION.SDK_INT >= 24) {
+                    java.util.Locale loc = java.util.Locale.forLanguageTag(lang);
+                    if (loc != null && !loc.getLanguage().isEmpty()) {
+                        android.os.LocaleList cur = cfg.getLocales();
+                        String curLang = (cur != null && !cur.isEmpty()) ? cur.get(0).getLanguage() : "";
+                        if (!loc.getLanguage().equalsIgnoreCase(curLang)) {
+                            android.os.LocaleList ll = new android.os.LocaleList(loc);
+                            cfg.setLocales(ll);
+                            android.os.LocaleList.setDefault(ll);
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) {
+                    res.updateConfiguration(cfg, res.getDisplayMetrics());
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (orient == 1) {
+            ActivityManagerCompat.setActivityOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        } else if (orient == 2) {
+            ActivityManagerCompat.setActivityOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        } else {
+            ActivityManagerCompat.setActivityOrientation(activity, info.screenOrientation);
+        }
     }
 
     @Override
@@ -150,6 +202,15 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
     @Override
     public void callActivityOnResume(Activity activity) {
         super.callActivityOnResume(activity);
+        if (android.os.Build.VERSION.SDK_INT >= 29
+                && top.niunaijun.blackbox.core.env.SpaceUiConfig.isForceDark()) {
+            try {
+                if (activity.getWindow() != null) {
+                    activity.getWindow().getDecorView().setForceDarkAllowed(true);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         try {
             SpaceLog.state("launch", activity.getPackageName(), BActivityThread.getUserId(), "activity_resumed", activity.getClass().getName());
         } catch (Throwable ignored) {

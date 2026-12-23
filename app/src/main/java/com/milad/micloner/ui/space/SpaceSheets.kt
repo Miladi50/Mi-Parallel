@@ -528,7 +528,14 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var notifLabel by remember { mutableStateOf(store.notificationLabel) }
     var spaceMuted by remember(space.id) { mutableStateOf(store.isSpaceMuted(space.id)) }
     var spoofIds by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_IDS, true)) }
+    var spoofAndroidId by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_ANDROID_ID, false)) }
     var hideDevOptions by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_DEV_OPTIONS, false)) }
+    var hideVpn by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_VPN, false)) }
+    var hideMock by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_MOCK_LOCATION, false)) }
+    var hideCapture by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_CAPTURE_DETECT, false)) }
+    var incognitoKb by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_INCOGNITO_KEYBOARD, false)) }
+    var forceDark by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_FORCE_DARK, false)) }
+    var blockAutostart by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_AUTOSTART, false)) }
     var protectClipboard by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, false)) }
     var isolateApps by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, false)) }
     var skipSplash by remember { mutableStateOf(prefs.getBoolean("skip_splash", false)) }
@@ -539,6 +546,10 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var sharePictures by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_PICTURES, true)) }
     var shareDcim by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DCIM, false)) }
     var shareDownload by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DOWNLOAD, false)) }
+    var spaceLang by remember(space.id) { mutableStateOf(store.spaceLang(space.id)) }
+    var spaceTz by remember(space.id) { mutableStateOf(store.spaceTz(space.id)) }
+    var spaceOrient by remember(space.id) { mutableStateOf(store.spaceOrientation(space.id)) }
+    var spaceFont by remember(space.id) { mutableStateOf(store.spaceFontScale(space.id)) }
     var spaceLocation by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -628,7 +639,14 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             SwitchLine(R.drawable.ms_screenshot_monitor, stringResource(R.string.space_screenshots), stringResource(R.string.space_screenshots_sub), screenshots) { screenshots = it; prefs.edit().putBoolean("allow_screenshots", it).apply() }
             SwitchLine(R.drawable.ms_shield, stringResource(R.string.space_hide_root), stringResource(R.string.space_hide_root_sub), hideRoot) { hideRoot = it; prefs.edit().putBoolean("hide_root", it).apply() }
             SwitchLine(R.drawable.ms_smartphone, stringResource(R.string.eng_spoof_ids_title), stringResource(R.string.eng_spoof_ids_sub), spoofIds) { spoofIds = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_IDS, it) }
+            SwitchLine(R.drawable.ms_shield, stringResource(R.string.eng_android_id_title), stringResource(R.string.eng_android_id_sub), spoofAndroidId) { spoofAndroidId = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_ANDROID_ID, it) }
             SwitchLine(R.drawable.ms_code, stringResource(R.string.eng_hide_dev_title), stringResource(R.string.eng_hide_dev_sub), hideDevOptions) { hideDevOptions = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_DEV_OPTIONS, it) }
+            SwitchLine(R.drawable.ms_public, stringResource(R.string.eng_hide_vpn_title), stringResource(R.string.eng_hide_vpn_sub), hideVpn) { hideVpn = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_VPN, it) }
+            SwitchLine(R.drawable.ms_location_on, stringResource(R.string.eng_hide_mock_title), stringResource(R.string.eng_hide_mock_sub), hideMock) { hideMock = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_MOCK_LOCATION, it) }
+            SwitchLine(R.drawable.ms_screenshot_monitor, stringResource(R.string.eng_hide_capture_title), stringResource(R.string.eng_hide_capture_sub), hideCapture) { hideCapture = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_CAPTURE_DETECT, it) }
+            SwitchLine(R.drawable.ms_key, stringResource(R.string.eng_incognito_kb_title), stringResource(R.string.eng_incognito_kb_sub), incognitoKb) { incognitoKb = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_INCOGNITO_KEYBOARD, it) }
+            SwitchLine(R.drawable.ms_dark_mode, stringResource(R.string.eng_force_dark_title), stringResource(R.string.eng_force_dark_sub), forceDark) { forceDark = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_FORCE_DARK, it) }
+            SwitchLine(R.drawable.ms_power_settings_new, stringResource(R.string.eng_block_autostart_title), stringResource(R.string.eng_block_autostart_sub), blockAutostart) { blockAutostart = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_AUTOSTART, it) }
             SwitchLine(R.drawable.ms_shield_lock, stringResource(R.string.eng_protect_clipboard_title), stringResource(R.string.eng_protect_clipboard_sub), protectClipboard) { protectClipboard = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, it) }
             SwitchLine(R.drawable.ms_visibility_off, stringResource(R.string.eng_isolate_apps_title), stringResource(R.string.eng_isolate_apps_sub), isolateApps) { isolateApps = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, it) }
             SwitchLine(R.drawable.ms_play_arrow, stringResource(R.string.eng_skip_splash_title), stringResource(R.string.eng_skip_splash_sub), skipSplash) { skipSplash = it; prefs.edit().putBoolean("skip_splash", it).apply() }
@@ -641,6 +659,32 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            Text(stringResource(R.string.space_prefs_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            Text(stringResource(R.string.space_lang_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                listOf("" to stringResource(R.string.space_lang_auto), "fa" to "فارسی", "en" to "EN", "ar" to "العربية", "tr" to "TR", "de" to "DE", "ru" to "RU").forEach { (code, label) ->
+                    FilterChip(selected = spaceLang == code, onClick = { spaceLang = code; store.setSpaceLang(space.id, code) }, label = { Text(label) })
+                }
+            }
+            Text(stringResource(R.string.space_tz_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                listOf("" to stringResource(R.string.space_tz_auto), "UTC" to "UTC", "Asia/Tehran" to "Tehran", "Europe/Istanbul" to "Istanbul", "Europe/Berlin" to "Berlin", "Asia/Dubai" to "Dubai", "America/New_York" to "NY").forEach { (tz, label) ->
+                    FilterChip(selected = spaceTz == tz, onClick = { spaceTz = tz; store.setSpaceTz(space.id, tz) }, label = { Text(label) })
+                }
+            }
+            Text(stringResource(R.string.space_orient_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                listOf(0 to stringResource(R.string.space_orient_auto), 1 to stringResource(R.string.space_orient_portrait), 2 to stringResource(R.string.space_orient_landscape)).forEach { (m, label) ->
+                    FilterChip(selected = spaceOrient == m, onClick = { spaceOrient = m; store.setSpaceOrientation(space.id, m) }, label = { Text(label) })
+                }
+            }
+            Text(stringResource(R.string.space_font_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                listOf(0f to stringResource(R.string.space_font_auto), 0.85f to "85%", 1.0f to "100%", 1.15f to "115%", 1.3f to "130%").forEach { (fs, label) ->
+                    FilterChip(selected = kotlin.math.abs(spaceFont - fs) < 0.01f, onClick = { spaceFont = fs; store.setSpaceFontScale(space.id, fs) }, label = { Text(label) })
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))

@@ -120,6 +120,15 @@ public class HookManager {
             addInjector(new IAppWidgetManagerProxy());
             addInjector(new ContentServiceStub());
             addInjector(new IWindowManagerProxy());
+            if (BlackBoxCore.get().isBlackProcess()) {
+                try {
+                    if (black.android.os.BRServiceManager.get().getService(android.content.Context.INPUT_METHOD_SERVICE) != null) {
+                        Class.forName("com.android.internal.view.IInputMethodManager$Stub");
+                        addInjector(new top.niunaijun.blackbox.fake.service.IInputMethodManagerProxy());
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             addInjector(new IUserManagerProxy());
             addInjector(new RestrictionsManagerStub());
             addInjector(new IMediaSessionManagerProxy());

@@ -263,6 +263,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         }
         cached.forEach { removeShortcut(it) }
         setSpaceMuted(id, false)
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.clearSpaceSettings(id) }
         if (id != 0) runCatching { core.deleteUser(id) }
         synchronized(metaLock) {
             val m = meta()
@@ -676,6 +677,27 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     fun setEngineFlag(key: String, value: Boolean) {
         runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setFlag(key, value) }
+    }
+
+    fun spaceLang(spaceId: Int): String =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceLang(spaceId) }.getOrDefault("")
+    fun setSpaceLang(spaceId: Int, lang: String) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceLang(spaceId, lang) }
+    }
+    fun spaceTz(spaceId: Int): String =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceTz(spaceId) }.getOrDefault("")
+    fun setSpaceTz(spaceId: Int, tz: String) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceTz(spaceId, tz) }
+    }
+    fun spaceOrientation(spaceId: Int): Int =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceOrientation(spaceId) }.getOrDefault(0)
+    fun setSpaceOrientation(spaceId: Int, mode: Int) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceOrientation(spaceId, mode) }
+    }
+    fun spaceFontScale(spaceId: Int): Float =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceFontScale(spaceId) }.getOrDefault(0f)
+    fun setSpaceFontScale(spaceId: Int, scale: Float) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceFontScale(spaceId, scale) }
     }
 
     suspend fun moveTo(app: SpaceApp, index: Int) = withContext(Dispatchers.IO) {

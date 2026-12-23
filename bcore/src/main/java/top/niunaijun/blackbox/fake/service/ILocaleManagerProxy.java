@@ -100,7 +100,18 @@ public class ILocaleManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             String pkg = findPackage(args);
             LocaleList stored = pkg == null ? null : sAppLocales.get(pkg);
-            return stored != null ? stored : LocaleList.getEmptyLocaleList();
+            if (stored != null) return stored;
+            if (android.os.Build.VERSION.SDK_INT >= 24) {
+                String spaceLang = top.niunaijun.blackbox.core.env.SpaceUiConfig.getSpaceLang(
+                        top.niunaijun.blackbox.app.BActivityThread.getUserId());
+                if (spaceLang != null && !spaceLang.isEmpty()) {
+                    java.util.Locale loc = java.util.Locale.forLanguageTag(spaceLang);
+                    if (loc != null && !loc.getLanguage().isEmpty()) {
+                        return new LocaleList(loc);
+                    }
+                }
+            }
+            return LocaleList.getEmptyLocaleList();
         }
     }
 }
