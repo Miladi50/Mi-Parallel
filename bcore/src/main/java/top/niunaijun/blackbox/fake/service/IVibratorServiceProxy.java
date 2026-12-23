@@ -48,6 +48,15 @@ public class IVibratorServiceProxy extends BinderInvocationStub {
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isDisableVibration()) {
+            String n = method.getName();
+            if (n.startsWith("vibrate")) {
+                Class<?> rt = method.getReturnType();
+                if (rt == boolean.class) return false;
+                if (rt == int.class) return 0;
+                return null;
+            }
+        }
         MethodParameterUtils.replaceFirstUid(args);
         MethodParameterUtils.replaceFirstAppPkg(args);
         return super.invoke(proxy, method, args);

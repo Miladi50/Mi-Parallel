@@ -37,9 +37,16 @@ public class IDeviceIdentifiersPolicyProxy extends BinderInvocationStub {
     public static class x extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.serial(
+                        top.niunaijun.blackbox.app.BActivityThread.getUserId());
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return android.os.Build.UNKNOWN;
+            }
         }
     }
 }

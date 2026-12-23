@@ -43,10 +43,33 @@ public class IWifiManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             WifiInfo wifiInfo = (WifiInfo) method.invoke(who, args);
-            BRWifiInfo.get(wifiInfo)._set_mBSSID("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mMacAddress("ac:62:5a:82:65:c4");
-            BRWifiInfo.get(wifiInfo)._set_mWifiSsid(BRWifiSsid.get().createFromAsciiEncoded("BlackBox_Wifi"));
+            if (wifiInfo != null && top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                int userId = top.niunaijun.blackbox.app.BActivityThread.getUserId();
+                BRWifiInfo.get(wifiInfo)._set_mBSSID(top.niunaijun.blackbox.core.env.SpaceIdGen.bssid(userId));
+                BRWifiInfo.get(wifiInfo)._set_mMacAddress(top.niunaijun.blackbox.core.env.SpaceIdGen.mac(userId));
+                String fakeSsid = top.niunaijun.blackbox.core.env.SpaceIdGen.ssid(userId);
+                Object ssidObj = buildWifiSsid(fakeSsid);
+                if (ssidObj != null) {
+                    BRWifiInfo.get(wifiInfo)._set_mWifiSsid(ssidObj);
+                }
+            }
             return wifiInfo;
+        }
+
+        private static Object buildWifiSsid(String ascii) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    Class<?> cls = Class.forName("android.net.wifi.WifiSsid");
+                    return cls.getMethod("fromBytes", byte[].class)
+                            .invoke(null, (Object) ascii.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                return BRWifiSsid.get().createFromAsciiEncoded(ascii);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
 
         public static String intIP2StringIP(int ip) {

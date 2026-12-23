@@ -286,6 +286,17 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         }
     }
 
+    private static boolean isVisibleWhenIsolated(String pkg) {
+        if (pkg == null) return false;
+        String self = top.niunaijun.blackbox.app.BActivityThread.getAppPackageName();
+        if (pkg.equals(self)) return true;
+        if (AppSystemEnv.isOpenPackage(pkg)) return true;
+        return "com.google.android.gms".equals(pkg)
+                || "com.google.android.gsf".equals(pkg)
+                || "com.android.vending".equals(pkg)
+                || "com.google.android.gsf.login".equals(pkg);
+    }
+
     @ProxyMethod("getInstalledApplications")
     public static class GetInstalledApplications extends MethodHook {
 
@@ -293,6 +304,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             int flags = MethodParameterUtils.toInt(args[0]);
             List<ApplicationInfo> installedApplications = BlackBoxCore.getBPackageManager().getInstalledApplications(flags, BlackBoxCore.getUserId());
+            if (installedApplications != null && top.niunaijun.blackbox.core.env.SpaceUiConfig.isIsolateSpaceApps()) {
+                List<ApplicationInfo> filtered = new java.util.ArrayList<>();
+                for (ApplicationInfo ai : installedApplications) {
+                    if (ai != null && isVisibleWhenIsolated(ai.packageName)) filtered.add(ai);
+                }
+                installedApplications = filtered;
+            }
             return ParceledListSliceCompat.create(installedApplications);
         }
     }
@@ -304,6 +322,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             int flags = MethodParameterUtils.toInt(args[0]);
             List<PackageInfo> installedPackages = BlackBoxCore.getBPackageManager().getInstalledPackages(flags, BlackBoxCore.getUserId());
+            if (installedPackages != null && top.niunaijun.blackbox.core.env.SpaceUiConfig.isIsolateSpaceApps()) {
+                List<PackageInfo> filtered = new java.util.ArrayList<>();
+                for (PackageInfo pi : installedPackages) {
+                    if (pi != null && isVisibleWhenIsolated(pi.packageName)) filtered.add(pi);
+                }
+                installedPackages = filtered;
+            }
             return ParceledListSliceCompat.create(installedPackages);
         }
     }

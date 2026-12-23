@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase A (v1.14.0) engine switches -->
+    <string name="eng_spoof_ids_title">شناسه‌های دستگاه مستقل برای هر فضا</string>
+    <string name="eng_spoof_ids_sub">به هر فضا نام وای‌فای، MAC، IMEI و سریال واقعی و جداگانه می‌دهد تا فضاها به هم متصل نشوند و نام موتور لو نرود.</string>
+    <string name="eng_hide_dev_title">مخفی‌کردن گزینه‌های توسعه‌دهنده و USB Debugging</string>
+    <string name="eng_hide_dev_sub">وضعیت Developer Options و ADB را برای برنامه‌های داخل فضا خاموش نشان می‌دهد.</string>
+    <string name="eng_protect_clipboard_title">محافظت از کلیپ‌بورد</string>
+    <string name="eng_protect_clipboard_sub">اجازه نمی‌دهد برنامه‌های داخل فضا متن‌هایی که بیرون از برنامه کپی کرده‌اید را بخوانند. کپی و پیست داخل خود برنامه کار می‌کند.</string>
+    <string name="eng_isolate_apps_title">جداکردن برنامه‌ها از یکدیگر</string>
+    <string name="eng_isolate_apps_sub">هر برنامه فقط خودش و سرویس‌های لازم گوگل/سیستم را می‌بیند و لیست بقیه برنامه‌های فضا را نمی‌خواند.</string>
+    <string name="eng_skip_splash_title">رد کردن صفحه «در حال باز کردن»</string>
+    <string name="eng_skip_splash_sub">برنامه‌ها را مستقیم و بدون نمایش صفحه انتظار باز می‌کند.</string>
+    <string name="eng_disable_vibration_title">قطع لرزش (Vibration)</string>
+    <string name="eng_disable_vibration_sub">اجازه نمی‌دهد برنامه‌های داخل فضا گوشی را بلرزانند.</string>
+    <string name="eng_allow_sleep_title">اجازه خاموش‌شدن صفحه</string>
+    <string name="eng_allow_sleep_sub">نمی‌گذارد برنامه‌های داخل فضا صفحه را به‌صورت دائم روشن نگه دارند.</string>
+    <string name="eng_block_wakelocks_title">صرفه‌جویی باتری (مسدودکردن WakeLock)</string>
+    <string name="eng_block_wakelocks_sub">فقط اگر پخش موسیقی یا دانلود در پس‌زمینه با خاموش‌شدن صفحه قطع می‌شود خاموش کنید.</string>
+    <string name="eng_bg_alerts_title">اعلان بازکردن در پس‌زمینه</string>
+    <string name="eng_bg_alerts_sub">وقتی اندروید مانع بازشدن خودکار برنامه شود، اعلان «برای باز کردن بزنید» را نشان می‌دهد.</string>
+    <string name="eng_shared_folders">پوشه‌های مشترک با گوشی</string>
+    <string name="eng_share_pictures">اشتراک پوشه Pictures</string>
+    <string name="eng_share_pictures_sub">برنامه‌های داخل فضا پوشه /sdcard/Pictures گوشی را می‌بینند.</string>
+    <string name="eng_share_dcim">اشتراک پوشه DCIM (دوربین)</string>
+    <string name="eng_share_dcim_sub">برنامه‌های داخل فضا پوشه /sdcard/DCIM گوشی را می‌بینند.</string>
+    <string name="eng_share_download">اشتراک پوشه Download</string>
+    <string name="eng_share_download_sub">برنامه‌های داخل فضا پوشه /sdcard/Download گوشی را می‌بینند.</string>
+
+    <!-- Space-level actions -->
+    <string name="space_freeze_title">فریزکردن فضا (توقف همه‌ی برنامه‌ها)</string>
+    <string name="space_freeze_sub">همه‌ی برنامه‌های در حال اجرای این فضا را همین الان می‌بندد تا رم و باتری آزاد شود.</string>
+    <string name="space_freeze_done">%1$d برنامه متوقف شد</string>
+    <string name="space_fake_loc_title">موقعیت جعلی برای کل فضا</string>
+    <string name="space_fake_loc_sub">یک موقعیت GPS یکسان برای همه‌ی برنامه‌های فعلی این فضا تنظیم می‌کند.</string>
+    <string name="space_fake_loc_done">موقعیت برای %1$d برنامه به‌روز شد</string>
+</resources>

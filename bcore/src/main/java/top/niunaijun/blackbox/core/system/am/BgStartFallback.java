@@ -58,6 +58,7 @@ final class BgStartFallback {
     }
 
     static void post(ActivityRecord r) {
+        if (!SpaceUiConfig.isBgStartAlerts()) return;
         Context ctx = BlackBoxCore.getContext();
         String pkg = r.info.packageName;
         int userId = r.userId;

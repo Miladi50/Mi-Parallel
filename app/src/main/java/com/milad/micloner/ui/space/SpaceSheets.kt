@@ -527,6 +527,19 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var gms by remember { mutableStateOf(store.gmsInstalled(space.id)) }
     var notifLabel by remember { mutableStateOf(store.notificationLabel) }
     var spaceMuted by remember(space.id) { mutableStateOf(store.isSpaceMuted(space.id)) }
+    var spoofIds by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_IDS, true)) }
+    var hideDevOptions by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_DEV_OPTIONS, false)) }
+    var protectClipboard by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, false)) }
+    var isolateApps by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, false)) }
+    var skipSplash by remember { mutableStateOf(prefs.getBoolean("skip_splash", false)) }
+    var disableVibration by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_DISABLE_VIBRATION, false)) }
+    var allowSleep by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ALLOW_SCREEN_SLEEP, false)) }
+    var blockWakelocks by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_WAKELOCKS, true)) }
+    var bgAlerts by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BG_START_ALERTS, true)) }
+    var sharePictures by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_PICTURES, true)) }
+    var shareDcim by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DCIM, false)) }
+    var shareDownload by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DOWNLOAD, false)) }
+    var spaceLocation by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportSpaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -614,6 +627,15 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             SwitchLine(R.drawable.ms_notifications, stringResource(R.string.nf_label_title), stringResource(R.string.nf_label_sub), notifLabel) { notifLabel = it; store.notificationLabel = it }
             SwitchLine(R.drawable.ms_screenshot_monitor, stringResource(R.string.space_screenshots), stringResource(R.string.space_screenshots_sub), screenshots) { screenshots = it; prefs.edit().putBoolean("allow_screenshots", it).apply() }
             SwitchLine(R.drawable.ms_shield, stringResource(R.string.space_hide_root), stringResource(R.string.space_hide_root_sub), hideRoot) { hideRoot = it; prefs.edit().putBoolean("hide_root", it).apply() }
+            SwitchLine(R.drawable.ms_smartphone, stringResource(R.string.eng_spoof_ids_title), stringResource(R.string.eng_spoof_ids_sub), spoofIds) { spoofIds = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SPOOF_IDS, it) }
+            SwitchLine(R.drawable.ms_code, stringResource(R.string.eng_hide_dev_title), stringResource(R.string.eng_hide_dev_sub), hideDevOptions) { hideDevOptions = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_DEV_OPTIONS, it) }
+            SwitchLine(R.drawable.ms_shield_lock, stringResource(R.string.eng_protect_clipboard_title), stringResource(R.string.eng_protect_clipboard_sub), protectClipboard) { protectClipboard = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, it) }
+            SwitchLine(R.drawable.ms_visibility_off, stringResource(R.string.eng_isolate_apps_title), stringResource(R.string.eng_isolate_apps_sub), isolateApps) { isolateApps = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, it) }
+            SwitchLine(R.drawable.ms_play_arrow, stringResource(R.string.eng_skip_splash_title), stringResource(R.string.eng_skip_splash_sub), skipSplash) { skipSplash = it; prefs.edit().putBoolean("skip_splash", it).apply() }
+            SwitchLine(R.drawable.ms_touch_app, stringResource(R.string.eng_disable_vibration_title), stringResource(R.string.eng_disable_vibration_sub), disableVibration) { disableVibration = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_DISABLE_VIBRATION, it) }
+            SwitchLine(R.drawable.ms_dark_mode, stringResource(R.string.eng_allow_sleep_title), stringResource(R.string.eng_allow_sleep_sub), allowSleep) { allowSleep = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ALLOW_SCREEN_SLEEP, it) }
+            SwitchLine(R.drawable.ms_power_settings_new, stringResource(R.string.eng_block_wakelocks_title), stringResource(R.string.eng_block_wakelocks_sub), blockWakelocks) { blockWakelocks = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_WAKELOCKS, it) }
+            SwitchLine(R.drawable.ms_notifications, stringResource(R.string.eng_bg_alerts_title), stringResource(R.string.eng_bg_alerts_sub), bgAlerts) { bgAlerts = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BG_START_ALERTS, it) }
             if (Build.VERSION.SDK_INT >= 30) {
                 OptionRow(R.drawable.ms_folder_open, stringResource(R.string.space_files_access), stringResource(R.string.space_files_access_sub)) {
                     runCatching {
@@ -621,8 +643,23 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
                     }
                 }
             }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            Text(stringResource(R.string.eng_shared_folders), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            SwitchLine(R.drawable.ms_folder_open, stringResource(R.string.eng_share_pictures), stringResource(R.string.eng_share_pictures_sub), sharePictures) { sharePictures = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_PICTURES, it) }
+            SwitchLine(R.drawable.ms_folder_open, stringResource(R.string.eng_share_dcim), stringResource(R.string.eng_share_dcim_sub), shareDcim) { shareDcim = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DCIM, it) }
+            SwitchLine(R.drawable.ms_download, stringResource(R.string.eng_share_download), stringResource(R.string.eng_share_download_sub), shareDownload) { shareDownload = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_SHARE_DOWNLOAD, it) }
             Text(stringResource(R.string.space_restart_note), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            OptionRow(R.drawable.ms_location_on, stringResource(R.string.space_fake_loc_title), stringResource(R.string.space_fake_loc_sub)) {
+                spaceLocation = true
+            }
+            OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_freeze_title), stringResource(R.string.space_freeze_sub)) {
+                val appCtx = context.applicationContext
+                store.launchDetached {
+                    val n = store.freezeSpace(space.id)
+                    Toast.makeText(appCtx, appCtx.getString(R.string.space_freeze_done, n), Toast.LENGTH_SHORT).show()
+                }
+            }
             // 1.5: lock every app in this space behind the PIN in one go.
             OptionRow(R.drawable.ms_lock, stringResource(R.string.space_lock_all), stringResource(R.string.space_lock_all_sub)) {
                 val appCtx = context.applicationContext
@@ -640,6 +677,17 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
                 else confirmResetSpace = true
             }
             OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
+        }
+    }
+    if (spaceLocation) {
+        val currentLoc = store.apps.value?.get(space.id)?.firstOrNull()?.fakeLocation
+        LocationDialog(currentLoc, onDismiss = { spaceLocation = false }) { ll ->
+            spaceLocation = false
+            val appCtx = context.applicationContext
+            store.launchDetached {
+                val n = store.setSpaceFakeLocation(space.id, ll)
+                Toast.makeText(appCtx, appCtx.getString(R.string.space_fake_loc_done, n), Toast.LENGTH_SHORT).show()
+            }
         }
     }
     pendingRestoreUri?.let { uri ->

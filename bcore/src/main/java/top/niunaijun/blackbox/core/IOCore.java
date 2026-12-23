@@ -138,14 +138,28 @@ public class IOCore {
                 rule.put("/sdcard", external.getAbsolutePath());
                 rule.put(String.format("/storage/emulated/%d", systemUserId), external.getAbsolutePath());
 
-                blackRule.add("/sdcard/Pictures");
-                blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
+                if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSharePictures()) {
+                    blackRule.add("/sdcard/Pictures");
+                    blackRule.add(String.format("/storage/emulated/%d/Pictures", systemUserId));
+                }
+                if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isShareDcim()) {
+                    blackRule.add("/sdcard/DCIM");
+                    blackRule.add(String.format("/storage/emulated/%d/DCIM", systemUserId));
+                }
+                if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isShareDownload()) {
+                    blackRule.add("/sdcard/Download");
+                    blackRule.add(String.format("/storage/emulated/%d/Download", systemUserId));
+                }
             }
             // Mi Parallel 1.3: with the per-app bypass on, hide root binaries and serve scrubbed /proc copies. Both
             // ride on this same redirect table (substitution only, never denial) — see AntiDetect for why.
             boolean bypass = top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(packageName, BlackBoxCore.getUserId());
             if (BlackBoxCore.get().isHideRoot() || bypass) {
                 hideRoot(rule);
+                try {
+                    NativeCore.hideXposed();
+                } catch (Throwable ignored) {
+                }
             }
             proc(rule);
             // 1.11: Chromium guests get --no-sandbox from their own command-line file (see ChromiumFlags)
@@ -176,6 +190,14 @@ public class IOCore {
         rule.put("/system/bin/failsafe/su", "/system/bin/failsafe/su-fake");
         rule.put("/data/local/su", "/data/local/su-fake");
         rule.put("/su/bin/su", "/su/bin/su-fake");
+        rule.put("/sbin/magisk", "/sbin/magisk-fake");
+        rule.put("/system/bin/magisk", "/system/bin/magisk-fake");
+        rule.put("/system/xbin/magisk", "/system/xbin/magisk-fake");
+        rule.put("/data/adb/magisk", "/data/adb/magisk-fake");
+        rule.put("/data/adb/ksu", "/data/adb/ksu-fake");
+        rule.put("/data/adb/ap", "/data/adb/ap-fake");
+        rule.put("/system/bin/daemonsu", "/system/bin/daemonsu-fake");
+        rule.put("/system/xbin/daemonsu", "/system/xbin/daemonsu-fake");
     }
 
     private void proc(Map<String, String> rule) {

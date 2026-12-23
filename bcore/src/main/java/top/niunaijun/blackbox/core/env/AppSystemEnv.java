@@ -44,6 +44,18 @@ public class AppSystemEnv {
         sSuPackages.add("com.koushikdutta.superuser");
         sSuPackages.add("com.thirdparty.superuser");
         sSuPackages.add("com.yellowes.su");
+        sSuPackages.add("com.topjohnwu.magisk");
+        sSuPackages.add("io.github.vvb2060.magisk");
+        sSuPackages.add("me.weishu.kernelsu");
+        sSuPackages.add("com.rifsxd.ksunext");
+        sSuPackages.add("me.bmax.apatch");
+        sSuPackages.add("org.lsposed.manager");
+        sSuPackages.add("de.robv.android.xposed.installer");
+        sSuPackages.add("com.saurik.substrate");
+        sSuPackages.add("com.zachspong.temprootremovejb");
+        sSuPackages.add("com.ramdroid.appquarantine");
+        sSuPackages.add("com.kingroot.kinguser");
+        sSuPackages.add("com.kingo.root");
 
 
 
