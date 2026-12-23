@@ -62,7 +62,7 @@ class SpaceTestProvider : ContentProvider() {
                         DeviceCatalog.load(ctx)
                         val m = DeviceCatalog.search(wanted).firstOrNull() ?: error("no model matching $wanted")
                         kotlinx.coroutines.runBlocking { store.setDeviceModel(app, m) }
-                        out.putString("result", "profile ${m.brand} ${m.name} (${m.model}) -> ${store.deviceProfileName(pkg)}")
+                        out.putString("result", "profile ${m.brand} ${m.name} (${m.model}) -> ${store.deviceProfileName(pkg, user)}")
                     }
                 }
                 "reset" -> {
@@ -205,9 +205,9 @@ class SpaceTestProvider : ContentProvider() {
                     // adb hook for the CI test: turn the per-app "Bypass detection" on or off.
                     val pkg = arg ?: error("package missing")
                     val on = extras?.getBoolean("on", true) ?: true
-                    top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(pkg, on)
+                    top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(pkg, user, on)
                     runCatching { BlackBoxCore.get().stopPackage(pkg, user) }
-                    out.putString("result", "bypass $pkg=" + top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg))
+                    out.putString("result", "bypass $pkg=" + top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg, user))
                 }
                 "stop" -> {
                     val pkg = arg ?: error("package missing")

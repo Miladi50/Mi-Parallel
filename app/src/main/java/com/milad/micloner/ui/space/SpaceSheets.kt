@@ -218,8 +218,8 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     var rename by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
-    var antiDetect by remember(app.packageName) { mutableStateOf(store.isAntiDetect(app.packageName)) }
-    var deviceProfile by remember(app.packageName) { mutableStateOf(store.deviceProfile(app.packageName)) }
+    var antiDetect by remember(app.key) { mutableStateOf(store.isAntiDetect(app.packageName, app.userId)) }
+    var deviceProfile by remember(app.key) { mutableStateOf(store.deviceProfile(app.packageName, app.userId)) }
     var profilePicker by remember { mutableStateOf(false) }
     var notifOn by remember(app.key) { mutableStateOf(store.notificationsOn(app)) }
     // 1.11: storage used by the app in this space (computed off the main thread when the sheet opens)

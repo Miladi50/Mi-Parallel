@@ -5,6 +5,7 @@ import android.os.FileObserver
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.utils.SpaceLog
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Turns a crash report of an app in the parallel space (written by the runtime into files/space_logs/crashes/) into a
@@ -13,6 +14,9 @@ import java.io.File
  */
 object CrashWatcher {
     @Volatile private var observer: FileObserver? = null
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mp-crash-watcher").apply { isDaemon = true }
+    }
 
     /** crash file name: yyyyMMdd-HHmmss-SSS_<user>_<pkg>_<kind>.txt */
     data class CrashName(val user: Int, val pkg: String, val kind: String)
@@ -27,6 +31,7 @@ object CrashWatcher {
         return CrashName(user, pkg, kind)
     }
 
+    @Synchronized
     fun start(context: Context) {
         if (observer != null) return
         val root = SpaceLog.root() ?: run { SpaceLog.init(context); SpaceLog.root() } ?: return
@@ -36,15 +41,17 @@ object CrashWatcher {
         val o = object : FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO) {
             override fun onEvent(event: Int, path: String?) {
                 if (path == null || !path.endsWith(".txt")) return
-                runCatching { announce(app, root, path) }
+                executor.execute { runCatching { announce(app, root, path) } }
             }
         }
         o.startWatching()
         observer = o
         // crashes written while nothing was watching (e.g. the space server itself restarted)
-        runCatching {
-            val recent = System.currentTimeMillis() - 10 * 60 * 1000L
-            dir.listFiles()?.filter { it.lastModified() > recent }?.forEach { announce(app, root, it.name) }
+        executor.execute {
+            runCatching {
+                val recent = System.currentTimeMillis() - 10 * 60 * 1000L
+                dir.listFiles()?.filter { it.lastModified() > recent }?.forEach { announce(app, root, it.name) }
+            }
         }
     }
 
@@ -53,7 +60,14 @@ object CrashWatcher {
         if (c.pkg == "host" || c.pkg == "unknown") return
         val marks = File(root, "state/notified").apply { mkdirs() }
         if (!File(marks, fileName).createNewFile()) return
-        marks.listFiles()?.takeIf { it.size > 80 }?.sortedBy { it.lastModified() }?.take(40)?.forEach { it.delete() }
+        val now = System.currentTimeMillis()
+        val cutoff = now - 60 * 60 * 1000L
+        val existing = marks.listFiles()?.filter { it.isFile }.orEmpty()
+        val (old, recent) = existing.partition { it.lastModified() < cutoff }
+        old.forEach { it.delete() }
+        if (recent.size > 200) {
+            recent.sortedBy { it.lastModified() }.take(recent.size - 200).forEach { it.delete() }
+        }
         val label = labelOf(context, c.pkg, c.user)
         Notifications.createChannels(context)
         Notifications.postGuestCrash(context, label, fileName)

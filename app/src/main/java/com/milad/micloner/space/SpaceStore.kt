@@ -212,7 +212,13 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     /** Removes the space with every app and all their data in it (space 0 can only be emptied). */
     suspend fun deleteSpace(id: Int) = withContext(Dispatchers.IO) {
         val core = BlackBoxCore.get()
-        _apps.value?.get(id).orEmpty().forEach { a -> runCatching { core.uninstallPackageAsUser(a.packageName, id) }; removeShortcut(a) }
+        val cached = _apps.value?.get(id).orEmpty()
+        val installed = runCatching { core.getInstalledApplications(0, id) }.getOrNull().orEmpty().mapNotNull { it?.packageName }
+        (cached.map { it.packageName } + installed).filter { it.isNotBlank() }.distinct().forEach { pkg ->
+            runCatching { core.uninstallPackageAsUser(pkg, id) }
+            clearAppEngineConfigs(id, pkg)
+        }
+        cached.forEach { removeShortcut(it) }
         if (id != 0) runCatching { core.deleteUser(id) }
         synchronized(metaLock) {
             val m = meta()
@@ -292,10 +298,17 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         saveMeta(m)
     }
 
+    private fun clearAppEngineConfigs(userId: Int, pkg: String) {
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.remove(pkg, userId) }
+        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.remove(pkg, userId) }
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setMuted(pkg, userId, false) }
+    }
+
     suspend fun remove(app: SpaceApp) = withContext(Dispatchers.IO) {
         runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }
         removeShortcut(app)
         removeAppMeta(app.userId, app.packageName)
+        clearAppEngineConfigs(app.userId, app.packageName)
         refresh()
     }
 
@@ -368,6 +381,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
             runCatching { BlackBoxCore.get().uninstallPackageAsUser(app.packageName, app.userId) }.onSuccess { n++ }
             removeShortcut(app)
             removeAppMeta(app.userId, app.packageName)
+            clearAppEngineConfigs(app.userId, app.packageName)
         }
         refresh()
         n
@@ -391,24 +405,24 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     fun isLocked(pkg: String, userId: Int): Boolean = appMeta(userId, pkg).optBoolean("locked", false)
 
-    /** "Bypass detection" (Java-level only) for one app. OFF by default; stored per package in the engine.
+    /** "Bypass detection" (Java-level only) for one app in one space. OFF by default; stored per space+package in the engine.
      *  Takes effect the next time the app is launched (it is read in the guest process at bind time). */
-    fun isAntiDetect(pkg: String): Boolean =
-        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg) }.getOrDefault(false)
+    fun isAntiDetect(pkg: String, userId: Int = 0): Boolean =
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(pkg, userId) }.getOrDefault(false)
 
     suspend fun setAntiDetect(app: SpaceApp, enabled: Boolean) = withContext(Dispatchers.IO) {
-        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(app.packageName, enabled) }
+        runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.setEnabled(app.packageName, app.userId, enabled) }
         // Restart the app so the change applies on next launch.
         runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
         Unit
     }
 
-    /** Device profile (reported phone model) for one app. "off" = report the real device. Applies on next launch. */
-    fun deviceProfile(pkg: String): String =
-        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.get(pkg) }.getOrDefault("off")
+    /** Device profile (reported phone model) for one app in one space. "off" = report the real device. Applies on next launch. */
+    fun deviceProfile(pkg: String, userId: Int = 0): String =
+        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.get(pkg, userId) }.getOrDefault("off")
 
     /** The name to show for the profile an app currently has ("off" = the real device). */
-    fun deviceProfileName(pkg: String): String? = profileNameOf(deviceProfile(pkg))
+    fun deviceProfileName(pkg: String, userId: Int = 0): String? = profileNameOf(deviceProfile(pkg, userId))
 
     fun profileNameOf(id: String): String? {
         if (id == "off") return null
@@ -421,7 +435,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         setDeviceProfile(app, DeviceCatalog.spec(app.packageName, model))
 
     suspend fun setDeviceProfile(app: SpaceApp, profileId: String) = withContext(Dispatchers.IO) {
-        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.set(app.packageName, profileId) }
+        runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.set(app.packageName, app.userId, profileId) }
         runCatching { BlackBoxCore.get().stopPackage(app.packageName, app.userId) }
         Unit
     }

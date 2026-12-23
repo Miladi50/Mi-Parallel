@@ -118,6 +118,7 @@
     <string name="space_device_search">جست‌وجوی برند یا مدل</string>
     <string name="space_device_count">%1$d مدل</string>
     <string name="space_device_loading">در حال بارگذاری دستگاه‌ها…</string>
+    <string name="space_device_load_failed">بارگذاری فهرست دستگاه‌ها انجام نشد</string>
     <string name="space_device_none">چیزی پیدا نشد</string>
     <string name="space_device_note">فقط هویت سخت‌افزار عوض می‌شود؛ نسخهٔ اندروید همان نسخهٔ واقعی گوشی می‌ماند تا این دو با هم تناقض پیدا نکنند.</string>
     <string name="space_lock_all">قفل کردن همهٔ برنامه‌های این فضا</string>

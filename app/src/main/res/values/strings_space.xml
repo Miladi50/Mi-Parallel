@@ -118,6 +118,7 @@
     <string name="space_device_search">Search brand or model</string>
     <string name="space_device_count">%1$d models</string>
     <string name="space_device_loading">Loading devices…</string>
+    <string name="space_device_load_failed">Could not load the device list</string>
     <string name="space_device_none">Nothing matches that</string>
     <string name="space_device_note">Only the hardware identity changes: the Android version stays the one this phone runs, so the two never contradict each other.</string>
     <string name="space_lock_all">Lock every app in this space</string>

@@ -43,6 +43,9 @@ object DeviceCatalog {
     @Volatile private var brandMeta: Map<String, Brand> = emptyMap()
     @Volatile private var byBrand: LinkedHashMap<String, List<Model>> = LinkedHashMap()
 
+    @Volatile var loadFailed: Boolean = false
+        private set
+
     val loaded: Boolean get() = byBrand.isNotEmpty()
     val brands: List<String> get() = byBrand.keys.toList()
     val total: Int get() = byBrand.values.sumOf { it.size }
@@ -51,12 +54,15 @@ object DeviceCatalog {
 
     /** Loads the catalogue once. Call from a background thread; cheap and idempotent afterwards. */
     @Synchronized
-    fun load(context: Context) {
-        if (loaded) return
+    fun load(context: Context): Boolean {
+        if (loaded) {
+            loadFailed = false
+            return true
+        }
         val json = runCatching {
             context.assets.open("devices.json").use { String(it.readBytes(), Charsets.UTF_8) }
-        }.getOrNull() ?: return
-        val root = runCatching { JSONObject(json) }.getOrNull() ?: return
+        }.getOrNull() ?: run { loadFailed = true; return false }
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: run { loadFailed = true; return false }
 
         val meta = LinkedHashMap<String, Brand>()
         root.optJSONObject("brandMeta")?.let { m ->
@@ -97,6 +103,8 @@ object DeviceCatalog {
         }
         brandMeta = meta
         byBrand = out
+        loadFailed = out.isEmpty()
+        return out.isNotEmpty()
     }
 
     /** Models whose name, model code or brand matches the query, best (prefix) matches first. */

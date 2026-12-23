@@ -105,7 +105,10 @@ public class IJobServiceProxy extends BinderInvocationStub {
             int i = lastInt(args);
             if (i >= 0) {
                 try {
-                    args[i] = BlackBoxCore.getBJobManager().cancel(BActivityThread.getAppConfig().processName, (Integer) args[i]);
+                    top.niunaijun.blackbox.entity.AppConfig cfg = BActivityThread.getAppConfig();
+                    if (cfg != null) {
+                        args[i] = BlackBoxCore.getBJobManager().cancel(cfg.processName, (Integer) args[i]);
+                    }
                 } catch (Throwable t) {
                     Slog.w(TAG, "cancel: engine mapping failed: " + t);
                 }
@@ -123,7 +126,10 @@ public class IJobServiceProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             try {
-                BlackBoxCore.getBJobManager().cancelAll(BActivityThread.getAppConfig().processName);
+                top.niunaijun.blackbox.entity.AppConfig cfg = BActivityThread.getAppConfig();
+                if (cfg != null) {
+                    BlackBoxCore.getBJobManager().cancelAll(cfg.processName);
+                }
             } catch (Throwable t) {
                 Slog.w(TAG, "cancelAll: " + t);
             }

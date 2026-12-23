@@ -75,17 +75,28 @@ public class GmsCore {
     }
 
     public static InstallResult installGApps(int userId) {
-        Set<String> googleApps = new HashSet<>();
-
-        googleApps.addAll(GOOGLE_SERVICE);
-        googleApps.addAll(GOOGLE_APP);
-
-        InstallResult installResult = installPackages(googleApps, userId);
-        if (!installResult.success) {
+        InstallResult coreResult = installPackages(GOOGLE_SERVICE, userId);
+        if (!coreResult.success) {
             uninstallGApps(userId);
-            return installResult;
+            return coreResult;
         }
-        return installResult;
+        // Optional companion apps (Play Store, Play Games, Wear). On some devices/emulators (e.g. API 34 x86_64 Play
+        // image) Play Store may be 32-bit-only while GMS itself works; never wipe working GMS over an optional app.
+        BlackBoxCore blackBoxCore = BlackBoxCore.get();
+        for (String packageName : GOOGLE_APP) {
+            if (blackBoxCore.isInstalled(packageName, userId)) continue;
+            try {
+                BlackBoxCore.getContext().getPackageManager().getApplicationInfo(packageName, 0);
+            } catch (PackageManager.NameNotFoundException e) {
+                continue;
+            }
+            InstallResult appResult = blackBoxCore.installPackageAsUser(packageName, userId);
+            if (!appResult.success) {
+                top.niunaijun.blackbox.utils.SpaceLog.w("gms_optional_skip", packageName, userId,
+                        "optional Google app skipped: " + (appResult.msg != null ? appResult.msg : "failed"), null);
+            }
+        }
+        return coreResult;
     }
 
     public static void uninstallGApps(int userId) {

@@ -18,10 +18,16 @@ adb shell am start -W -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1
 log "status: $(call status)"
 T0="$(adb shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')"
 log "Google services on in space 1: $(call gms --arg on)"
+log "space 1 list: $(call list --extra user:i:1)"
 sleep 120
 EV="$(call events --extra lines:i:800 | awk -v t0="$T0" 'substr($0,1,19) >= t0')"
 echo "$EV" > "$OUT/events.txt"
-log "INFO Play services in the space for 2 min: crashes=$(echo "$EV" | grep -P '\tcrash\t' | grep -cP '\tcom.google.android.gms') process deaths=$(echo "$EV" | grep -P '\tprocess_died\t' | grep -cP '\tcom.google.android.gms') cross-user refusals=$(grep -c 'asks to run as user -' "$OUT/logcat.txt")"
+SKIPS="$(echo "$EV" | grep -P '\tgms_optional_skip\t' || true)"
+if [ -n "$SKIPS" ]; then
+    log "INFO optional GMS skipped:"
+    log "$SKIPS"
+fi
+log "INFO Play services in the space for 2 min: crashes=$(echo "$EV" | grep -P '\tcrash\t' | grep -cP '\tcom.google.android.gms') process deaths=$(echo "$EV" | grep -P '\tprocess_died\t' | grep -cP '\tcom.google.android.gms') optional_skips=$(echo "$EV" | grep -cP '\tgms_optional_skip\t') cross-user refusals=$(grep -c 'asks to run as user -' "$OUT/logcat.txt")"
 log "INFO space processes: $(adb shell ps -A -o NAME 2>/dev/null | tr -d '\r' | grep -c "^$HOST:p")"
 adb shell dumpsys activity services "$HOST" > "$OUT/services.txt" 2>&1
 adb exec-out screencap -p > "$OUT/home.png" || true

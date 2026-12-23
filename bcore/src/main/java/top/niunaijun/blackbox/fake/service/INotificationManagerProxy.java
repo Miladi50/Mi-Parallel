@@ -7,6 +7,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationChannelGroup;
 import android.content.Context;
 import android.os.Build;
+import android.os.IBinder;
+import android.os.IInterface;
 
 import androidx.annotation.RequiresApi;
 
@@ -15,6 +17,7 @@ import java.util.List;
 
 import black.android.app.BRNotificationManager;
 import black.android.content.pm.BRParceledListSlice;
+import black.android.content.pm.ParceledListSliceContext;
 import top.niunaijun.blackbox.app.BActivityThread;
 import top.niunaijun.blackbox.fake.frameworks.BNotificationManager;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
@@ -28,8 +31,13 @@ import top.niunaijun.blackbox.utils.compat.ParceledListSliceCompat;
 public class INotificationManagerProxy extends BinderInvocationStub {
     public static final String TAG = "INotificationManagerProxy";
 
+    private static IBinder getServiceBinder() {
+        IInterface service = BRNotificationManager.get().getService();
+        return service != null ? service.asBinder() : null;
+    }
+
     public INotificationManagerProxy() {
-        super(BRNotificationManager.get().getService().asBinder());
+        super(getServiceBinder());
     }
 
     @Override
@@ -68,8 +76,10 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            NotificationChannel notificationChannel = BNotificationManager.get().getNotificationChannel((String) args[args.length - 1]);
-            return notificationChannel;
+            if (args == null || args.length == 0 || !(args[args.length - 1] instanceof String)) {
+                return null;
+            }
+            return BNotificationManager.get().getNotificationChannel((String) args[args.length - 1]);
         }
     }
 
@@ -88,8 +98,13 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String tag = (String) args[getTagIndex()];
-            int id = (int) args[getIdIndex()];
+            int tagIdx = getTagIndex();
+            int idIdx = getIdIndex();
+            if (args == null || args.length <= idIdx || !(args[idIdx] instanceof Integer)) {
+                return 0;
+            }
+            String tag = args[tagIdx] instanceof String ? (String) args[tagIdx] : null;
+            int id = (Integer) args[idIdx];
             BNotificationManager.get().cancelNotificationWithTag(id, tag);
             return 0;
         }
@@ -112,9 +127,17 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            String tag = (String) args[getTagIndex()];
-            int id = (int) args[getIdIndex()];
+            int tagIdx = getTagIndex();
+            int idIdx = getIdIndex();
+            if (args == null || args.length <= idIdx || !(args[idIdx] instanceof Integer)) {
+                return 0;
+            }
+            String tag = args[tagIdx] instanceof String ? (String) args[tagIdx] : null;
+            int id = (Integer) args[idIdx];
             Notification notification = MethodParameterUtils.getFirstParam(args, Notification.class);
+            if (notification == null) {
+                return 0;
+            }
             // 1.12: per-app "Notifications" switch in Mi Parallel; icons / layouts / space label (see the fixer)
             if (!GuestNotificationFixer.allowed(BActivityThread.getAppPackageName(), BActivityThread.getUserId())) {
                 return 0;
@@ -128,6 +151,7 @@ public class INotificationManagerProxy extends BinderInvocationStub {
         }
 
         public int getTagIndex() {
+            // enqueueNotificationWithTag(pkg, opPkg, tag, id, notification, userId) has opPkg at index 1 on API 26+.
             return 2;
         }
 
@@ -142,11 +166,16 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            List<?> list = BRParceledListSlice.get(args[1]).getList();
+            if (args == null || args.length < 2 || args[1] == null)
+                return 0;
+            ParceledListSliceContext slice = BRParceledListSlice.get(args[1]);
+            List<?> list = slice != null ? slice.getList() : null;
             if (list == null)
                 return 0;
             for (Object o : list) {
-                BNotificationManager.get().createNotificationChannel((NotificationChannel) o);
+                if (o instanceof NotificationChannel) {
+                    BNotificationManager.get().createNotificationChannel((NotificationChannel) o);
+                }
             }
             return 0;
         }
@@ -157,6 +186,8 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args == null || args.length < 2 || !(args[1] instanceof String))
+                return 0;
             BNotificationManager.get().deleteNotificationChannel((String) args[1]);
             return 0;
         }
@@ -168,9 +199,16 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            List<?> list = BRParceledListSlice.get(args[1]).getList();
+            if (args == null || args.length < 2 || args[1] == null)
+                return 0;
+            ParceledListSliceContext slice = BRParceledListSlice.get(args[1]);
+            List<?> list = slice != null ? slice.getList() : null;
+            if (list == null)
+                return 0;
             for (Object o : list) {
-                BNotificationManager.get().createNotificationChannelGroup((NotificationChannelGroup) o);
+                if (o instanceof NotificationChannelGroup) {
+                    BNotificationManager.get().createNotificationChannelGroup((NotificationChannelGroup) o);
+                }
             }
             return 0;
         }
@@ -181,6 +219,8 @@ public class INotificationManagerProxy extends BinderInvocationStub {
 
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (args == null || args.length < 2 || !(args[1] instanceof String))
+                return 0;
             BNotificationManager.get().deleteNotificationChannelGroup((String) args[1]);
             return 0;
         }

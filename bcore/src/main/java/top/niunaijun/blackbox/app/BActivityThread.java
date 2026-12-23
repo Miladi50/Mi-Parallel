@@ -492,7 +492,7 @@ public class BActivityThread extends IBActivityThread.Stub {
         // only, OFF by default and opt-in per app ("Bypass detection"); it never touches the IO path or dex loading.
         // Mi Parallel: optional per-app device profile (report a different phone model). Off by default.
         try {
-            String profile = top.niunaijun.blackbox.core.env.DeviceProfile.get(packageName);
+            String profile = top.niunaijun.blackbox.core.env.DeviceProfile.get(packageName, getUserId());
             if (profile != null && !top.niunaijun.blackbox.core.env.DeviceProfile.OFF.equals(profile)) {
                 String[] kv = top.niunaijun.blackbox.core.env.DeviceProfile.spoofProps(profile);
                 if (kv != null) NativeCore.setSpoofProps(kv);
@@ -512,7 +512,7 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         assert packageContext != null;
         IOCore.get().enableRedirect(packageContext);
-        if (AntiDetectConfig.isEnabled(packageName)) {
+        if (AntiDetectConfig.isEnabled(packageName, getUserId())) {
             AntiDetectConfig.markActiveInProcess(true);
             // 1.4: with the bypass on the guest also sees its own /data/user/0/<pkg> instead of a path that
             // spells out the host package. Only ever a string swap on top of the redirect table above, and only
