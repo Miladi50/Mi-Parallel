@@ -18,6 +18,7 @@
     <string name="lock_remove_pin">حذف پین</string>
     <string name="lock_enter_pin">پین می پارالل را وارد کنید</string>
     <string name="lock_wrong_pin">پین اشتباه است</string>
+    <string name="lock_wait_seconds">تلاش‌های ناموفق زیاد بود. %1$d ثانیه صبر کنید</string>
     <string name="back">برگشت</string>
     <string name="compat_ok">متوجه شدم</string>
     <string name="cp_title">انتخاب رنگ</string>

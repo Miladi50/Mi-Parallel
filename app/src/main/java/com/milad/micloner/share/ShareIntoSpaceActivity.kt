@@ -58,10 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
-import com.milad.micloner.core.PinHash
 import com.milad.micloner.data.AppSettings
 import com.milad.micloner.space.SpaceStore
-import com.milad.micloner.ui.components.PinPad
 import com.milad.micloner.ui.space.spaceColor
 import com.milad.micloner.ui.theme.MiParallelTheme
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +84,6 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
     private var targets by mutableStateOf<List<Target>?>(null)
     private var opening by mutableStateOf<String?>(null)
     private var pinPrompt by mutableStateOf<String?>(null)
-    private var pinError by mutableStateOf<String?>(null)
     private var pinVerified = false
     private var pendingAfterPin: (() -> Unit)? = null
 
@@ -119,7 +116,6 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
                     PinOverlay(requiredPin, onOk = {
                         pinVerified = true
                         pinPrompt = null
-                        pinError = null
                         val next = pendingAfterPin
                         pendingAfterPin = null
                         next?.invoke()
@@ -326,15 +322,16 @@ class ShareIntoSpaceActivity : AppCompatActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun PinOverlay(stored: String, onOk: () -> Unit, onCancel: () -> Unit) {
-        val wrong = stringResource(R.string.lock_wrong_pin)
+        val graph = (application as MiParallelApp).graph
         ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                PinPad(
+                com.milad.micloner.ui.components.VerifiedPinPad(
+                    stored = stored,
                     title = stringResource(R.string.lock_enter_pin),
                     subtitle = stringResource(R.string.share_title),
                     length = 4,
-                    error = pinError,
-                    onSubmit = { pin -> if (PinHash.verify(pin, stored)) { onOk(); true } else { pinError = wrong; false } },
+                    onUpgrade = { newHash -> graph.scope.launch { graph.settings.setLockPin(newHash) } },
+                    onVerified = onOk,
                 )
             }
         }
