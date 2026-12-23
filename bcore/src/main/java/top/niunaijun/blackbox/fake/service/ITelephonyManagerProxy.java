@@ -44,13 +44,31 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         return false;
     }
 
+    private static int slotArg(Object[] args) {
+        if (args != null) {
+            for (Object a : args) {
+                if (a instanceof Integer) {
+                    int v = (Integer) a;
+                    if (v >= 0 && v < 4) return v;
+                }
+            }
+        }
+        return 0;
+    }
+
     @ProxyMethod("getDeviceId")
     public static class GetDeviceId extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.imei(BActivityThread.getUserId(), slotArg(args));
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 
@@ -58,9 +76,15 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class getImeiForSlot extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.imei(BActivityThread.getUserId(), slotArg(args));
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 
@@ -68,9 +92,15 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetMeidForSlot extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-
-
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.meid(BActivityThread.getUserId(), slotArg(args));
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 
@@ -95,7 +125,15 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetSubscriberId extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.imsi(BActivityThread.getUserId());
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 
@@ -103,7 +141,15 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetDeviceIdWithFeature extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofIds()) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.imei(BActivityThread.getUserId(), slotArg(args));
+            }
+            try {
+                top.niunaijun.blackbox.utils.MethodParameterUtils.replaceFirstAppPkg(args);
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 

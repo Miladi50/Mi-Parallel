@@ -1,3 +1,12 @@
+## Mi Parallel 1.14.0 · می پارالل ۱٫۱۴٫۰
+
+- **Per-space device IDs (`SpaceIdGen`):** replaced hardcoded `"BlackBox_Wifi"` / `"ac:62:5a:82:65:c4"` and `md5(hostPkg)` IMEI/MEID/IMSI/Serial with deterministic, realistic per-space values (valid Luhn IMEI, locally-administered MAC/BSSID, neutral SSID, alphanumeric serial).
+- **Privacy & stealth switches:** added **Hide developer options & USB debugging**, **Protect clipboard** (allows in-app copy/paste while blocking external reads), **Isolate apps in the space**, expanded **Hide root** with modern root/hooking managers (Magisk, KernelSU, APatch, LSPosed, etc.), and activated `NativeCore.hideXposed()`.
+- **Behavior, battery & comfort:** added **Skip opening screen**, **Disable vibration**, **Allow screen to sleep** (`FLAG_KEEP_SCREEN_ON`), **Save battery (block WakeLocks)** toggle, **Background start alerts** toggle, and configurable **Shared phone folders** (`Pictures`, `DCIM`, `Download`).
+- **Space actions:** added **Freeze space (stop all apps)** and **Fake location for this space** directly in space settings.
+
+---
+
 ## Mi Parallel 1.13.0 · می پارالل ۱٫۱۳٫۰
 
 - **Smarter PIN lock:** requires confirming your current PIN before changing or removing it, plus configurable auto-lock after leaving the app (Off / Immediately / 1 minute / 5 minutes).

@@ -204,7 +204,10 @@ public class HookManager {
                 addInjector(new IRoleManagerProxy());
             }
             // 1.11: services that refuse a guest package under the host uid (see CallerPackageServiceProxy)
-            addCallerPackageProxy("clipboard", "android.content.IClipboard");
+            top.niunaijun.blackbox.fake.service.IClipboardProxy clipboardProxy =
+                    top.niunaijun.blackbox.fake.service.IClipboardProxy.create();
+            if (clipboardProxy != null) addInjector(clipboardProxy);
+            else addCallerPackageProxy("clipboard", "android.content.IClipboard");
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 addCallerPackageProxy("uimode", "android.app.IUiModeManager");
                 addCallerPackageProxy("game", "android.app.IGameManagerService");

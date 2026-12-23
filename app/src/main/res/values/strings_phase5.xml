@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase A (v1.14.0) engine switches -->
+    <string name="eng_spoof_ids_title">Per-space device IDs</string>
+    <string name="eng_spoof_ids_sub">Gives each space its own realistic Wi-Fi name, MAC, IMEI, and serial so spaces aren\'t linked and the engine name isn\'t leaked.</string>
+    <string name="eng_hide_dev_title">Hide developer options &amp; USB debugging</string>
+    <string name="eng_hide_dev_sub">Reports Developer options and ADB as turned off to apps in the space.</string>
+    <string name="eng_protect_clipboard_title">Protect clipboard</string>
+    <string name="eng_protect_clipboard_sub">Stops apps in the space from reading text copied outside the app. In-app copy/paste keeps working.</string>
+    <string name="eng_isolate_apps_title">Isolate apps in the space</string>
+    <string name="eng_isolate_apps_sub">Each app only sees itself and required Google/system services instead of listing other apps in the space.</string>
+    <string name="eng_skip_splash_title">Skip opening screen</string>
+    <string name="eng_skip_splash_sub">Opens apps directly without the \"Opening…\" splash screen.</string>
+    <string name="eng_disable_vibration_title">Disable vibration</string>
+    <string name="eng_disable_vibration_sub">Stops apps in the space from vibrating the phone.</string>
+    <string name="eng_allow_sleep_title">Allow screen to sleep</string>
+    <string name="eng_allow_sleep_sub">Stops apps in the space from keeping the screen awake indefinitely.</string>
+    <string name="eng_block_wakelocks_title">Save battery (block WakeLocks)</string>
+    <string name="eng_block_wakelocks_sub">Turn off only if background music or downloads pause when the screen turns off.</string>
+    <string name="eng_bg_alerts_title">Background start alerts</string>
+    <string name="eng_bg_alerts_sub">Shows a \"Tap to open\" notification when Android blocks a background launch.</string>
+    <string name="eng_shared_folders">Shared phone folders</string>
+    <string name="eng_share_pictures">Share Pictures folder</string>
+    <string name="eng_share_pictures_sub">Apps in the space can see /sdcard/Pictures from the phone.</string>
+    <string name="eng_share_dcim">Share DCIM (Camera) folder</string>
+    <string name="eng_share_dcim_sub">Apps in the space can see /sdcard/DCIM from the phone.</string>
+    <string name="eng_share_download">Share Download folder</string>
+    <string name="eng_share_download_sub">Apps in the space can see /sdcard/Download from the phone.</string>
+
+    <!-- Space-level actions -->
+    <string name="space_freeze_title">Freeze space (stop all apps)</string>
+    <string name="space_freeze_sub">Stops every running app in this space right now to free memory and battery.</string>
+    <string name="space_freeze_done">Stopped %1$d app(s)</string>
+    <string name="space_fake_loc_title">Fake location for this space</string>
+    <string name="space_fake_loc_sub">Sets the same GPS location for every app currently in this space.</string>
+    <string name="space_fake_loc_done">Location updated for %1$d app(s)</string>
+</resources>

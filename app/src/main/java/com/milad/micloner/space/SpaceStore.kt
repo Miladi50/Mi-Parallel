@@ -633,6 +633,51 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         refresh()
     }
 
+    /** Applies the same fake GPS location (or clears it) for every app currently in [spaceId]. */
+    suspend fun setSpaceFakeLocation(spaceId: Int, latLng: Pair<Double, Double>?): Int = withContext(Dispatchers.IO) {
+        val list = _apps.value?.get(spaceId).orEmpty()
+        val lm = runCatching { BLocationManager.get() }.getOrNull() ?: return@withContext 0
+        val updated = mutableListOf<String>()
+        for (app in list) {
+            val ok = runCatching {
+                if (latLng == null) lm.setPattern(app.userId, app.packageName, BLocationManager.CLOSE_MODE)
+                else {
+                    lm.setLocation(app.userId, app.packageName, BLocation(latLng.first, latLng.second))
+                    lm.setPattern(app.userId, app.packageName, BLocationManager.OWN_MODE)
+                }
+            }.isSuccess
+            if (ok) updated.add(app.packageName)
+        }
+        if (updated.isNotEmpty()) {
+            synchronized(metaLock) {
+                val m = meta()
+                for (pkg in updated) {
+                    val key = "a$spaceId/$pkg"
+                    val o = m.optJSONObject(key) ?: JSONObject()
+                    if (latLng == null) { o.remove("lat"); o.remove("lng") }
+                    else { o.put("lat", latLng.first); o.put("lng", latLng.second) }
+                    m.put(key, o)
+                }
+                saveMeta(m)
+            }
+            refresh()
+        }
+        updated.size
+    }
+
+    /** Stops every app in [spaceId] immediately to free memory and battery. */
+    suspend fun freezeSpace(spaceId: Int): Int = withContext(Dispatchers.IO) {
+        val list = _apps.value?.get(spaceId).orEmpty()
+        list.count { runCatching { BlackBoxCore.get().stopPackage(it.packageName, it.userId) }.isSuccess }
+    }
+
+    fun engineFlag(key: String, default: Boolean): Boolean =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.getFlag(key, default) }.getOrDefault(default)
+
+    fun setEngineFlag(key: String, value: Boolean) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setFlag(key, value) }
+    }
+
     suspend fun moveTo(app: SpaceApp, index: Int) = withContext(Dispatchers.IO) {
         val list = _apps.value?.get(app.userId).orEmpty().map { it.packageName }.toMutableList()
         list.remove(app.packageName); list.add(index.coerceIn(0, list.size), app.packageName)
