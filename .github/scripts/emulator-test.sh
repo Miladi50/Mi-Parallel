@@ -945,7 +945,12 @@ LAYOUT_OK=0
 log "layout: $(call layout --arg cards)"
 adb shell am force-stop "$HOST"; sleep 1
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 5
-uidump "$OUT/ui/layout-cards.xml"; adb exec-out screencap -p > "$OUT/ui/layout-cards.png" || true
+uidump "$OUT/ui/layout-cards.xml"
+for k in 1 2; do
+  grep -q 'content-desc="Space menu"' "$OUT/ui/layout-cards.xml" 2>/dev/null && grep -qE 'text="[0-9]+ spaces? ·' "$OUT/ui/layout-cards.xml" 2>/dev/null && break
+  sleep 3; uidump "$OUT/ui/layout-cards.xml"
+done
+adb exec-out screencap -p > "$OUT/ui/layout-cards.png" || true
 # the cards layout: header "N spaces · M apps" and a per-space card menu (the grid has neither)
 if grep -q 'content-desc="Space menu"' "$OUT/ui/layout-cards.xml" 2>/dev/null && grep -qE 'text="[0-9]+ spaces? ·' "$OUT/ui/layout-cards.xml" 2>/dev/null; then LAYOUT_OK=1; fi
 WH="$(adb shell wm size 2>/dev/null | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)"; SW="${WH%x*}"; SH="${WH#*x}"
@@ -968,7 +973,12 @@ log "layout after tapping App grid in settings: $(call layout)"
 case "$(call layout)" in *layout=grid*) ;; *) LAYOUT_OK=0;; esac
 adb shell am force-stop "$HOST"; sleep 1
 adb shell am start -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 5
-uidump "$OUT/ui/layout-grid.xml"; adb exec-out screencap -p > "$OUT/ui/layout-grid.png" || true
+uidump "$OUT/ui/layout-grid.xml"
+for k in 1 2; do
+  grep -q 'MP Guest Test' "$OUT/ui/layout-grid.xml" 2>/dev/null && break
+  sleep 3; uidump "$OUT/ui/layout-grid.xml"
+done
+adb exec-out screencap -p > "$OUT/ui/layout-grid.png" || true
 log "RESULT home layout 'Spaces as cards' + settings switch back to the grid: $([ "$LAYOUT_OK" = 1 ] && echo PASS || echo FAIL)"
 # device picker: long-press the guest -> Device profile -> brand list with logos
 PICKER_OK=0
@@ -979,7 +989,12 @@ if uilong "$OUT/ui/layout-grid.xml" "MP Guest Test"; then
     adb shell input swipe $((SW/2)) $((SH*4/5)) $((SW/2)) $((SH*2/5)) 500 >/dev/null 2>&1; sleep 1; uidump "$OUT/ui/options.xml"
   done
   if uitap "$OUT/ui/options.xml" "Device profile"; then
-    sleep 3; uidump "$OUT/ui/picker.xml"; adb exec-out screencap -p > "$OUT/ui/device-picker.png" || true
+    sleep 3; uidump "$OUT/ui/picker.xml"
+    for k in 1 2; do
+      grep -q 'content-desc="Samsung"' "$OUT/ui/picker.xml" 2>/dev/null && grep -q 'content-desc="Xiaomi"' "$OUT/ui/picker.xml" 2>/dev/null && break
+      sleep 2; uidump "$OUT/ui/picker.xml"
+    done
+    adb exec-out screencap -p > "$OUT/ui/device-picker.png" || true
     grep -q 'content-desc="Samsung"' "$OUT/ui/picker.xml" && grep -q 'content-desc="Xiaomi"' "$OUT/ui/picker.xml" && PICKER_OK=1
   fi
 fi

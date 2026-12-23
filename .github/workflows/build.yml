@@ -162,8 +162,17 @@ jobs:
       - name: Download F-Droid test apps
         run: |
           for P in org.billthefarmer.editor org.fossify.notes; do
-            VC=$(curl -s "https://f-droid.org/api/v1/packages/$P" | python3 -c "import json,sys;print(json.load(sys.stdin)['suggestedVersionCode'])" || true)
-            [ -n "$VC" ] && curl -sfL -o "emu-apks/$P.apk" "https://f-droid.org/repo/${P}_${VC}.apk" || echo "::warning::could not download $P"
+            for TRY in 1 2 3 4; do
+              VC=$(curl -sfL --max-time 30 "https://f-droid.org/api/v1/packages/$P" \
+                | python3 -c "import json,sys;print(json.load(sys.stdin).get('suggestedVersionCode',''))" 2>/dev/null || true)
+              if [ -n "$VC" ] && curl -sfL --max-time 120 -o "emu-apks/$P.apk" "https://f-droid.org/repo/${P}_${VC}.apk" && [ -s "emu-apks/$P.apk" ]; then
+                echo "Downloaded $P ($VC) on try $TRY"
+                break
+              fi
+              rm -f "emu-apks/$P.apk"
+              [ "$TRY" -lt 4 ] && sleep $((TRY * 5))
+            done
+            [ -s "emu-apks/$P.apk" ] || echo "::warning::could not download $P"
           done
           ls -la emu-apks
 
