@@ -41,6 +41,33 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
         replaceSystemService(Context.APP_OPS_SERVICE);
     }
 
+    private static boolean isCameraOrMicOp(String methodName, Object[] args) {
+        if (args == null || args.length == 0 || "checkPackage".equals(methodName)) return false;
+        int opIndex = (args[0] instanceof IBinder) ? 1 : 0;
+        if (opIndex >= args.length) return false;
+        Object a = args[opIndex];
+        if (a instanceof Integer) {
+            int op = (Integer) a;
+            // OP_CAMERA = 26, OP_RECORD_AUDIO = 27
+            return op == 26 || op == 27;
+        }
+        if (a instanceof String) {
+            String s = (String) a;
+            return AppOpsManager.OPSTR_CAMERA.equals(s)
+                    || AppOpsManager.OPSTR_RECORD_AUDIO.equals(s)
+                    || "camera".equals(s)
+                    || "record_audio".equals(s);
+        }
+        return false;
+    }
+
+    private static int opResult(String methodName, Object[] args) {
+        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isBlockCameraMic() && isCameraOrMicOp(methodName, args)) {
+            return AppOpsManager.MODE_IGNORED;
+        }
+        return AppOpsManager.MODE_ALLOWED;
+    }
+
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
         String methodName = method.getName();
@@ -50,8 +77,9 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
         if (methodName.startsWith("check") || 
             methodName.startsWith("note") || 
             methodName.startsWith("start")) {
-            Slog.d(TAG, "AppOps invoke: Bypassing system for " + methodName + ", allowing operation");
-            return AppOpsManager.MODE_ALLOWED;
+            int res = opResult(methodName, args);
+            Slog.d(TAG, "AppOps invoke: Bypassing system for " + methodName + ", returning " + res);
+            return res;
         }
         
         
@@ -85,7 +113,7 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
     public static class NoteProxyOperation extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            return AppOpsManager.MODE_ALLOWED;
+            return opResult(method.getName(), args);
         }
     }
 
@@ -102,10 +130,9 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
     public static class CheckOperation extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
-            
-            Slog.d(TAG, "AppOps CheckOperation: Bypassing system check, allowing operation");
-            return AppOpsManager.MODE_ALLOWED;
+            int res = opResult(method.getName(), args);
+            Slog.d(TAG, "AppOps CheckOperation: returning " + res);
+            return res;
         }
     }
 
@@ -114,9 +141,9 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
     public static class CheckOperationForDevice extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
-            Slog.d(TAG, "AppOps CheckOperationForDevice: Bypassing system check, allowing operation");
-            return AppOpsManager.MODE_ALLOWED;
+            int res = opResult(method.getName(), args);
+            Slog.d(TAG, "AppOps CheckOperationForDevice: returning " + res);
+            return res;
         }
     }
 

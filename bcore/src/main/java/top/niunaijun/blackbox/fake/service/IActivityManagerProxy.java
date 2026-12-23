@@ -933,7 +933,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 args[flagsIndex] = flags;
             }
 
-            return method.invoke(who, args);
+            return scrubBatteryIntent(method.invoke(who, args));
         }
 
         public int getReceiverIndex() {
@@ -976,7 +976,59 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             if (args[permissionIndex] != null) {
                 args[permissionIndex] = null;
             }
-            return method.invoke(who, args);
+            return scrubBatteryIntent(method.invoke(who, args));
+        }
+    }
+
+    private static Object scrubBatteryIntent(Object result) {
+        if (!(result instanceof Intent) || !top.niunaijun.blackbox.core.env.SpaceUiConfig.isNormalizeStats()) {
+            return result;
+        }
+        Intent it = (Intent) result;
+        if (!Intent.ACTION_BATTERY_CHANGED.equals(it.getAction())) {
+            return result;
+        }
+        Intent copy = new Intent(it);
+        int level = copy.getIntExtra("level", -1);
+        int scale = copy.getIntExtra("scale", 100);
+        if (level >= 0 && scale > 0) {
+            int pct = Math.round((level * 100f) / scale);
+            int rounded = Math.max(pct > 0 ? 10 : 0, Math.min(100, ((pct + 5) / 10) * 10));
+            copy.putExtra("level", rounded);
+            copy.putExtra("scale", 100);
+        }
+        copy.putExtra("temperature", 300);
+        copy.putExtra("voltage", 3900);
+        return copy;
+    }
+
+    @ProxyMethod("getMemoryInfo")
+    public static class GetMemoryInfo extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object ret = method.invoke(who, args);
+            if (args != null && args.length > 0 && args[0] instanceof android.app.ActivityManager.MemoryInfo
+                    && top.niunaijun.blackbox.core.env.SpaceUiConfig.isNormalizeStats()) {
+                android.app.ActivityManager.MemoryInfo mi = (android.app.ActivityManager.MemoryInfo) args[0];
+                long twoGb = 2L * 1024L * 1024L * 1024L;
+                long step256 = 256L * 1024L * 1024L;
+                long step128 = 128L * 1024L * 1024L;
+                if (mi.totalMem > 0) {
+                    mi.totalMem = Math.max(twoGb, ((mi.totalMem + twoGb / 2) / twoGb) * twoGb);
+                }
+                if (mi.availMem > 0) {
+                    long avail = (mi.availMem / step256) * step256;
+                    mi.availMem = Math.max(step256, mi.totalMem > 0 ? Math.min(avail, mi.totalMem) : avail);
+                }
+                if (mi.threshold > 0) {
+                    long th = Math.max(step128, (mi.threshold / step128) * step128);
+                    mi.threshold = mi.totalMem > 0 ? Math.min(th, mi.totalMem) : th;
+                }
+                if (mi.totalMem > 0 && mi.availMem > 0 && mi.threshold > 0) {
+                    mi.lowMemory = mi.availMem <= mi.threshold;
+                }
+            }
+            return ret;
         }
     }
 

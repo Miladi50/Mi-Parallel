@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Engine Phase C (v1.16.0) -->
+    <string name="eng_hide_contacts_title">Hide contacts &amp; call log</string>
+    <string name="eng_hide_contacts_sub">Returns an empty list instead of real contacts or call history (avoids permission-denied crashes).</string>
+    <string name="eng_hide_sms_cal_title">Hide SMS &amp; calendar</string>
+    <string name="eng_hide_sms_cal_sub">Returns an empty list instead of real messages or calendar events.</string>
+    <string name="eng_block_cam_mic_title">Block camera &amp; microphone</string>
+    <string name="eng_block_cam_mic_sub">Reports camera and mic as blocked via Android AppOps and Sensor Privacy (Java level; native audio/camera may bypass).</string>
+    <string name="eng_normalize_stats_title">Normalize battery &amp; memory info</string>
+    <string name="eng_normalize_stats_sub">Rounds battery level and RAM sizes to coarse steps to reduce device fingerprinting.</string>
+</resources>

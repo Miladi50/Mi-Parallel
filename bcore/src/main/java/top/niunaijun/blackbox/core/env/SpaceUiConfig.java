@@ -44,6 +44,10 @@ public class SpaceUiConfig {
     public static final String FLAG_INCOGNITO_KEYBOARD = "incognito_keyboard";
     public static final String FLAG_FORCE_DARK = "force_dark";
     public static final String FLAG_BLOCK_AUTOSTART = "block_autostart";
+    public static final String FLAG_HIDE_CONTACTS = "hide_contacts";
+    public static final String FLAG_HIDE_SMS_CALENDAR = "hide_sms_calendar";
+    public static final String FLAG_BLOCK_CAMERA_MIC = "block_camera_mic";
+    public static final String FLAG_NORMALIZE_STATS = "normalize_stats";
     public static final String FLAG_PROTECT_CLIPBOARD = "protect_clipboard";
     public static final String FLAG_DISABLE_VIBRATION = "disable_vibration";
     public static final String FLAG_ALLOW_SCREEN_SLEEP = "allow_screen_sleep";
@@ -220,6 +224,10 @@ public class SpaceUiConfig {
     public static boolean isIncognitoKeyboard() { return getFlag(FLAG_INCOGNITO_KEYBOARD, false); }
     public static boolean isForceDark() { return getFlag(FLAG_FORCE_DARK, false); }
     public static boolean isBlockAutostart() { return getFlag(FLAG_BLOCK_AUTOSTART, false); }
+    public static boolean isHideContacts() { return getFlag(FLAG_HIDE_CONTACTS, false); }
+    public static boolean isHideSmsCalendar() { return getFlag(FLAG_HIDE_SMS_CALENDAR, false); }
+    public static boolean isBlockCameraMic() { return getFlag(FLAG_BLOCK_CAMERA_MIC, false); }
+    public static boolean isNormalizeStats() { return getFlag(FLAG_NORMALIZE_STATS, false); }
     public static boolean isProtectClipboard() { return getFlag(FLAG_PROTECT_CLIPBOARD, false); }
     public static boolean isDisableVibration() { return getFlag(FLAG_DISABLE_VIBRATION, false); }
     public static boolean isAllowScreenSleep() { return getFlag(FLAG_ALLOW_SCREEN_SLEEP, false); }

@@ -98,7 +98,25 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                 }
             }
         }
-        Object result = method.invoke(mBase, args);
+        boolean blockedPersonalQuery = "query".equals(methodName) && isBlockedPersonalDataUri(args);
+        Object result;
+        if (blockedPersonalQuery) {
+            try {
+                result = method.invoke(mBase, args);
+            } catch (java.lang.reflect.InvocationTargetException ite) {
+                if (ite.getCause() instanceof SecurityException) {
+                    return emptyCursorFromProjection(args);
+                }
+                throw ite;
+            } catch (SecurityException se) {
+                return emptyCursorFromProjection(args);
+            }
+            if (result instanceof android.database.Cursor) {
+                return emptyCursorLike((android.database.Cursor) result);
+            }
+            return emptyCursorFromProjection(args);
+        }
+        result = method.invoke(mBase, args);
         if ("query".equals(methodName) && result instanceof android.database.Cursor) {
             boolean needSettingsFilter = top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions()
                     || top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideMockLocation()
@@ -111,6 +129,64 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
             }
         }
         return result;
+    }
+
+    private static boolean isBlockedPersonalDataUri(Object[] args) {
+        if (args == null) return false;
+        boolean hideContacts = top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideContacts();
+        boolean hideSmsCal = top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideSmsCalendar();
+        if (!hideContacts && !hideSmsCal) return false;
+        for (Object a : args) {
+            if (a instanceof android.net.Uri) {
+                String auth = ((android.net.Uri) a).getAuthority();
+                if (auth == null) continue;
+                if (hideContacts && ("contacts".equals(auth)
+                        || "com.android.contacts".equals(auth)
+                        || "call_log".equals(auth))) {
+                    return true;
+                }
+                if (hideSmsCal && ("sms".equals(auth)
+                        || "mms".equals(auth)
+                        || "mms-sms".equals(auth)
+                        || "calendar".equals(auth)
+                        || "com.android.calendar".equals(auth))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static android.database.Cursor emptyCursorFromProjection(Object[] args) {
+        String[] cols = null;
+        if (args != null) {
+            for (Object a : args) {
+                if (a instanceof String[]) {
+                    cols = (String[]) a;
+                    break;
+                }
+            }
+        }
+        return new android.database.MatrixCursor(cols != null ? cols : new String[0], 0);
+    }
+
+    private static android.database.Cursor emptyCursorLike(android.database.Cursor c) {
+        boolean closeOrig = false;
+        try {
+            String[] cols = c.getColumnNames();
+            android.database.MatrixCursor empty = new android.database.MatrixCursor(cols != null ? cols : new String[0], 0);
+            closeOrig = true;
+            return empty;
+        } catch (Throwable ignored) {
+            return c;
+        } finally {
+            if (closeOrig) {
+                try {
+                    c.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     private static String spoofedSettingValue(String namespace, String key) {
