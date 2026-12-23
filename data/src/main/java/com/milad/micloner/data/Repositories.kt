@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -24,8 +25,10 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     /** Show system apps in the "Add apps" picker. */
     val showSystemApps: Boolean = false,
-    /** "salt:sha256" of the PIN that opens Mi Parallel itself, or null when no PIN is set. */
+    /** PBKDF2 (or legacy "salt:sha256") hash of the PIN that opens Mi Parallel itself, or null when no PIN is set. */
     val lockPin: String? = null,
+    /** Auto-lock after leaving Mi Parallel: 0 = off, -1 = immediately, >0 = seconds in background. */
+    val autoLockSec: Int = 0,
     /** First-run hints already shown. */
     val hintsSeen: Set<String> = emptySet(),
     /** Self-update: check GitHub releases (default on; the only network use of Mi Parallel itself). */
@@ -46,6 +49,7 @@ class SettingsRepository(private val context: Context) {
     private val kDynamic = booleanPreferencesKey("dynamic")
     private val kSystem = booleanPreferencesKey("show_system")
     private val kPin = stringPreferencesKey("lock_pin")
+    private val kAutoLock = intPreferencesKey("auto_lock_sec")
     private val kHints = stringSetPreferencesKey("hints_seen")
     private val kUpdChecks = booleanPreferencesKey("update_checks")
     private val kUpdLast = longPreferencesKey("update_last")
@@ -61,6 +65,7 @@ class SettingsRepository(private val context: Context) {
             dynamicColor = p[kDynamic] ?: false,
             showSystemApps = p[kSystem] ?: false,
             lockPin = p[kPin],
+            autoLockSec = p[kAutoLock] ?: 0,
             hintsSeen = p[kHints] ?: emptySet(),
             updateChecks = p[kUpdChecks] ?: true,
             lastUpdateCheck = p[kUpdLast] ?: 0L,
@@ -76,6 +81,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDynamic(v: Boolean) = context.store.edit { it[kDynamic] = v }
     suspend fun setShowSystem(v: Boolean) = context.store.edit { it[kSystem] = v }
     suspend fun setLockPin(hash: String?) = context.store.edit { if (hash == null) it.remove(kPin) else it[kPin] = hash }
+    suspend fun setAutoLockSec(sec: Int) = context.store.edit { it[kAutoLock] = sec }
     suspend fun markHint(id: String) = context.store.edit { it[kHints] = (it[kHints] ?: emptySet()) + id }
     suspend fun resetHints() = context.store.edit { it.remove(kHints) }
     suspend fun setUpdateChecks(v: Boolean) = context.store.edit { it[kUpdChecks] = v }

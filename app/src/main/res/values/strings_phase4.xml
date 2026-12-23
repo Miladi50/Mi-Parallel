@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase 4 / 1.13.0: Smarter PIN lock -->
+    <string name="lock_confirm_current">Confirm your current PIN</string>
+    <string name="lock_auto_title">Auto-lock</string>
+    <string name="lock_auto_desc">Lock Mi Parallel again after you leave the app.</string>
+    <string name="lock_auto_off">Off</string>
+    <string name="lock_auto_now">Immediately</string>
+    <string name="lock_auto_1m">1 minute</string>
+    <string name="lock_auto_5m">5 minutes</string>
+
+    <!-- Phase 4 / 1.13.0: Space mute & notification badges -->
+    <string name="nf_space_mute_title">Mute this space</string>
+    <string name="nf_space_mute_on_sub">Notifications from every app in this space are silenced.</string>
+    <string name="nf_space_mute_off_sub">Apps in this space can show notifications normally.</string>
+    <string name="nf_space_muted_chip">Muted</string>
+
+    <!-- Phase 4 / 1.13.0: Per-app icon, badge, and ring customization -->
+    <string name="custom_title">Customize icon</string>
+    <string name="custom_sub">Change how this copy looks in the space and on your home screen.</string>
+    <string name="custom_ring_color">Ring colour</string>
+    <string name="custom_ring_default">Space colour</string>
+    <string name="custom_badge_label">Corner badge (emoji or short text)</string>
+    <string name="custom_badge_hint">Up to 3 characters, e.g. 2, W, or 💼</string>
+    <string name="custom_icon_pick">Choose custom icon</string>
+    <string name="custom_icon_reset">Use original icon</string>
+    <string name="custom_icon_failed">Could not load that image</string>
+    <string name="custom_save">Save</string>
+    <string name="custom_reset_all">Reset look</string>
+
+    <!-- Phase 4 / 1.13.0: Split APK bundles -->
+    <string name="space_from_apk_bundle">APK / XAPK</string>
+    <string name="bundle_extracting">Unpacking bundle…</string>
+    <string name="bundle_no_base">No installable base APK was found inside this bundle.</string>
+    <string name="bundle_bad_zip">This file is not a valid APK bundle.</string>
+    <string name="bundle_too_large">This bundle is too large to unpack safely.</string>
+
+    <!-- Phase 4 / 1.13.0: Backup & Restore -->
+    <string name="bk_section">Backup &amp; Restore</string>
+    <string name="bk_export_space">Back up this space</string>
+    <string name="bk_export_space_sub">Saves app settings and data inside this space to a backup zip file.</string>
+    <string name="bk_export_app">Back up this app</string>
+    <string name="bk_export_app_sub">Saves this app\'s data and settings in this space to a file.</string>
+    <string name="bk_import_space">Restore backup</string>
+    <string name="bk_import_space_sub">Restores settings and data for apps already added to this space.</string>
+    <string name="bk_working_export">Creating backup…</string>
+    <string name="bk_working_import">Restoring backup…</string>
+    <string name="bk_export_done">Backup saved (%1$d apps, %2$s)</string>
+    <string name="bk_export_failed">Backup failed: %1$s</string>
+    <string name="bk_import_done">Restored %1$d app(s)</string>
+    <string name="bk_import_partial">Restored %1$d app(s). Skipped %2$d not yet added to this space.</string>
+    <string name="bk_import_failed">Restore failed: %1$s</string>
+    <string name="bk_confirm_title">Restore backup into %1$s?</string>
+    <string name="bk_confirm_body">Running apps in this space will be stopped. Data for matching apps in this space will be replaced by the backup.</string>
+    <string name="bk_restore_btn">Restore</string>
+    <string name="bk_empty_space">No apps to back up in this space yet.</string>
+</resources>

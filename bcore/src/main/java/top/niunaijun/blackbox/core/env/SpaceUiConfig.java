@@ -25,6 +25,7 @@ public class SpaceUiConfig {
     private static long sStamp = -1;
     private static Map<Integer, String> sNames = new HashMap<>();
     private static Set<String> sMuted = new HashSet<>();
+    private static Set<Integer> sMutedSpaces = new HashSet<>();
     private static boolean sLabel = true;
 
     private static File file() {
@@ -49,6 +50,7 @@ public class SpaceUiConfig {
         if (stamp == sStamp) return;
         Map<Integer, String> names = new HashMap<>();
         Set<String> muted = new HashSet<>();
+        Set<Integer> mutedSpaces = new HashSet<>();
         boolean label = true;
         try {
             if (raw != null) {
@@ -60,7 +62,12 @@ public class SpaceUiConfig {
                     String v = line.substring(eq + 1).trim();
                     if (k.equals("notif_label")) label = !v.equals("0");
                     else if (k.equals("mute")) muted.add(v);
-                    else if (k.startsWith("name.")) {
+                    else if (k.equals("mute_space")) {
+                        try {
+                            mutedSpaces.add(Integer.parseInt(v));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    } else if (k.startsWith("name.")) {
                         try {
                             names.put(Integer.parseInt(k.substring(5)), v);
                         } catch (NumberFormatException ignored) {
@@ -74,6 +81,7 @@ public class SpaceUiConfig {
         }
         sNames = names;
         sMuted = muted;
+        sMutedSpaces = mutedSpaces;
         sLabel = label;
         sStamp = stamp;
     }
@@ -87,6 +95,7 @@ public class SpaceUiConfig {
             sb.append("name.").append(e.getKey()).append('=').append(n.replace('\n', ' ').trim()).append('\n');
         }
         for (String m : sMuted) sb.append("mute=").append(m).append('\n');
+        for (Integer uid : sMutedSpaces) sb.append("mute_space=").append(uid).append('\n');
         try {
             FileUtils.mkdirs(BEnvironment.getSystemDir());
             File tmp = new File(BEnvironment.getSystemDir(), "space-ui.conf.tmp");
@@ -125,10 +134,21 @@ public class SpaceUiConfig {
         save();
     }
 
+    public static synchronized boolean isSpaceMuted(int userId) {
+        load();
+        return sMutedSpaces.contains(userId);
+    }
+
+    public static synchronized void setSpaceMuted(int userId, boolean muted) {
+        load();
+        boolean changed = muted ? sMutedSpaces.add(userId) : sMutedSpaces.remove(userId);
+        if (changed) save();
+    }
+
     public static synchronized boolean isMuted(String pkg, int userId) {
         if (pkg == null) return false;
         load();
-        return sMuted.contains(userId + "/" + pkg);
+        return sMutedSpaces.contains(userId) || sMuted.contains(userId + "/" + pkg);
     }
 
     public static synchronized void setMuted(String pkg, int userId, boolean muted) {

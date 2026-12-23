@@ -99,4 +99,14 @@ public class BNotificationManager extends BlackManager<IBNotificationManagerServ
         }
         return new ArrayList<>();
     }
+
+    public List<String> getActiveNotificationCounts() {
+        try {
+            List<String> res = getService().getActiveNotificationCounts();
+            if (res != null) return res;
+        } catch (RemoteException e) {
+            e.printStackTrace();
+        }
+        return new ArrayList<>();
+    }
 }

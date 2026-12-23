@@ -99,6 +99,55 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
     }
 
     @Override
+    public List<String> getActiveNotificationCounts() {
+        List<String> out = new ArrayList<>();
+        // Only the host UI should inspect notification counts across spaces.
+        if (BProcessManagerService.get().findProcessByPid(Binder.getCallingPid()) != null) {
+            return out;
+        }
+        java.util.Set<Integer> activeIds = new java.util.HashSet<>();
+        java.util.Set<String> activeTagged = new java.util.HashSet<>();
+        try {
+            android.service.notification.StatusBarNotification[] active = mRealNotificationManager.getActiveNotifications();
+            if (active != null) {
+                for (android.service.notification.StatusBarNotification sbn : active) {
+                    if (sbn.getTag() != null) {
+                        activeTagged.add(sbn.getTag() + "\u0000" + sbn.getId());
+                    } else {
+                        activeIds.add(sbn.getId());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            return out;
+        }
+        List<Map.Entry<String, NotificationRecord>> entries;
+        synchronized (mNotificationRecords) {
+            entries = new ArrayList<>(mNotificationRecords.entrySet());
+        }
+        for (Map.Entry<String, NotificationRecord> e : entries) {
+            NotificationRecord r = e.getValue();
+            int count = 0;
+            synchronized (r.mIds) {
+                r.mIds.retainAll(activeIds);
+                count += r.mIds.size();
+            }
+            synchronized (r.mTagged) {
+                r.mTagged.retainAll(activeTagged);
+                count += r.mTagged.size();
+            }
+            if (count <= 0) continue;
+            String k = e.getKey();
+            int sep = k.lastIndexOf('-');
+            if (sep <= 0 || sep >= k.length() - 1) continue;
+            String pkg = k.substring(0, sep);
+            String user = k.substring(sep + 1);
+            out.add(user + "/" + pkg + "=" + count);
+        }
+        return out;
+    }
+
+    @Override
     @TargetApi(Build.VERSION_CODES.O)
     public void createNotificationChannel(NotificationChannel notificationChannel, int userId) {
         if (notificationChannel == null)
@@ -216,6 +265,9 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
                 notificationOContext._set_mGroupKey(blackGroupId);
             }
         }
+        // 1.12: the guest's tag is kept (apps such as WhatsApp post several notifications with one id and different
+        // tags; without the tag each one replaced the previous). Posted by Mi Parallel's own user.
+        mRealNotificationManager.notify(tag, notificationId, notification);
         NotificationRecord notificationRecord = getNotificationRecord(pkg, userId);
         if (tag != null) {
             synchronized (notificationRecord.mTagged) {
@@ -226,9 +278,6 @@ public class BNotificationManagerService extends IBNotificationManagerService.St
                 notificationRecord.mIds.add(notificationId);
             }
         }
-        // 1.12: the guest's tag is kept (apps such as WhatsApp post several notifications with one id and different
-        // tags; without the tag each one replaced the previous). Posted by Mi Parallel's own user.
-        mRealNotificationManager.notify(tag, notificationId, notification);
     }
 
     @Override

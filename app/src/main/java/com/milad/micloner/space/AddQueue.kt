@@ -142,7 +142,7 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
         }
         val result = if (job.apk != null) store.addApkFile(job.apk, job.userId) else store.addInstalled(job.packageName, job.userId, job.label)
         follower.cancel()
-        if (job.apk != null) runCatching { job.apk.delete() }
+        if (job.apk != null) SplitBundleInstaller.cleanup(job.apk)
         if (result is AddResult.Failed) {
             SpaceLog.e("install_failed", job.packageName, job.userId, result.message, RuntimeException(result.message))
         }
