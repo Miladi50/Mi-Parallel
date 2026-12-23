@@ -1,3 +1,10 @@
+## Mi Parallel 1.15.0 · می پارالل ۱٫۱۵٫۰
+
+- **Privacy & stealth (Engine Phase B):** added **Unique Android ID per space** (opt-in so existing logins stay intact), **Incognito keyboard** (`IME_FLAG_NO_PERSONALIZED_LEARNING`), **Hide screenshot & recording alerts** (Android 14–15), **Hide VPN status** (`TRANSPORT_VPN` / `NET_CAPABILITY_NOT_VPN` in Java `NetworkCapabilities`), **Hide mock location flag** (`mock_location` + `Location.setMock(false)`), and **Block auto-start broadcasts**.
+- **Display & region per space:** added **Force dark mode**, plus per-space **Language**, **Time zone** (Java + native `TZ`), **Screen orientation** (Auto / Portrait / Landscape), and **Font size** scale.
+
+---
+
 ## Mi Parallel 1.14.0 · می پارالل ۱٫۱۴٫۰
 
 - **Per-space device IDs (`SpaceIdGen`):** replaced hardcoded `"BlackBox_Wifi"` / `"ac:62:5a:82:65:c4"` and `md5(hostPkg)` IMEI/MEID/IMSI/Serial with deterministic, realistic per-space values (valid Luhn IMEI, locally-administered MAC/BSSID, neutral SSID, alphanumeric serial).

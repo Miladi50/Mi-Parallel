@@ -60,14 +60,19 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                         ContextCompat.fixAttributionSourceState(arg, BlackBoxCore.getHostUid());
                     }
                 }
-                if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions() && isSettingsCall(args)) {
+                boolean needSettingsFilter = top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions()
+                        || top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideMockLocation()
+                        || top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofAndroidId();
+                if (needSettingsFilter && isSettingsCall(args)) {
                     for (int i = 0; i < args.length - 1; i++) {
                         if (args[i] instanceof String && args[i + 1] instanceof String) {
                             String callMethod = (String) args[i];
                             if ("GET_global".equals(callMethod) || "GET_secure".equals(callMethod) || "GET_system".equals(callMethod)) {
-                                if (isHiddenDevKey((String) args[i + 1])) {
+                                String ns = callMethod.substring(4);
+                                String spoofed = spoofedSettingValue(ns, (String) args[i + 1]);
+                                if (spoofed != null) {
                                     android.os.Bundle out = new android.os.Bundle();
-                                    out.putString("value", "0");
+                                    out.putString("value", spoofed);
                                     return out;
                                 }
                                 break;
@@ -94,21 +99,42 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
             }
         }
         Object result = method.invoke(mBase, args);
-        if ("query".equals(methodName) && result instanceof android.database.Cursor
-                && top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions()) {
-            android.net.Uri settingsUri = findSettingsUri(args);
-            if (settingsUri != null) {
-                return scrubSettingsCursor((android.database.Cursor) result, settingsUri);
+        if ("query".equals(methodName) && result instanceof android.database.Cursor) {
+            boolean needSettingsFilter = top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions()
+                    || top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideMockLocation()
+                    || top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofAndroidId();
+            if (needSettingsFilter) {
+                android.net.Uri settingsUri = findSettingsUri(args);
+                if (settingsUri != null) {
+                    return scrubSettingsCursor((android.database.Cursor) result, settingsUri);
+                }
             }
         }
         return result;
     }
 
-    private static boolean isHiddenDevKey(String key) {
-        return "development_settings_enabled".equals(key)
-                || "adb_enabled".equals(key)
-                || "adb_wifi_enabled".equals(key)
-                || "stay_on_while_plugged_in".equals(key);
+    private static String spoofedSettingValue(String namespace, String key) {
+        if (key == null || namespace == null || "system".equals(namespace)) return null;
+        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideDevOptions()) {
+            if ("global".equals(namespace) || "secure".equals(namespace)) {
+                if ("development_settings_enabled".equals(key)
+                        || "adb_enabled".equals(key)
+                        || "adb_wifi_enabled".equals(key)
+                        || "stay_on_while_plugged_in".equals(key)) {
+                    return "0";
+                }
+            }
+        }
+        if ("secure".equals(namespace)) {
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideMockLocation() && "mock_location".equals(key)) {
+                return "0";
+            }
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpoofAndroidId() && "android_id".equals(key)) {
+                return top.niunaijun.blackbox.core.env.SpaceIdGen.androidId(
+                        top.niunaijun.blackbox.app.BActivityThread.getUserId());
+            }
+        }
+        return null;
     }
 
     private static boolean isSettingsCall(Object[] args) {
@@ -130,24 +156,30 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
     }
 
     private static android.database.Cursor scrubSettingsCursor(android.database.Cursor c, android.net.Uri uri) {
-        boolean copied = false;
+        boolean replaced = false;
         try {
+            java.util.List<String> segs = uri.getPathSegments();
+            if (segs == null || segs.isEmpty()) return c;
+            String ns = segs.get(0);
+            if (!"global".equals(ns) && !"secure".equals(ns)) return c;
+
             int nameIdx = c.getColumnIndex("name");
             int valueIdx = c.getColumnIndex("value");
             if (valueIdx < 0) return c;
-            String uriKey = uri.getLastPathSegment();
-            boolean singleHiddenKey = (nameIdx < 0) && isHiddenDevKey(uriKey);
-            if (nameIdx < 0 && !singleHiddenKey) return c;
+            String singleSpoof = (nameIdx < 0 && segs.size() >= 2) ? spoofedSettingValue(ns, segs.get(1)) : null;
+            if (nameIdx < 0 && singleSpoof == null) return c;
 
             String[] cols = c.getColumnNames();
             android.database.MatrixCursor out = new android.database.MatrixCursor(cols, Math.max(1, c.getCount()));
             if (c.moveToFirst()) {
                 do {
                     Object[] row = new Object[cols.length];
-                    boolean hidden = singleHiddenKey || (nameIdx >= 0 && isHiddenDevKey(c.getString(nameIdx)));
+                    String rowSpoof = singleSpoof != null ? singleSpoof
+                            : (nameIdx >= 0 ? spoofedSettingValue(ns, c.getString(nameIdx)) : null);
+                    if (rowSpoof != null) replaced = true;
                     for (int i = 0; i < cols.length; i++) {
-                        if (hidden && i == valueIdx) {
-                            row[i] = "0";
+                        if (rowSpoof != null && i == valueIdx) {
+                            row[i] = rowSpoof;
                         } else {
                             switch (c.getType(i)) {
                                 case android.database.Cursor.FIELD_TYPE_NULL:
@@ -171,12 +203,17 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                     out.addRow(row);
                 } while (c.moveToNext());
             }
-            copied = true;
+            if (!replaced) {
+                out.close();
+                c.moveToPosition(-1);
+                return c;
+            }
             return out;
         } catch (Throwable ignored) {
+            replaced = false;
             return c;
         } finally {
-            if (copied) {
+            if (replaced) {
                 try {
                     c.close();
                 } catch (Throwable ignored) {

@@ -189,14 +189,29 @@ public class BActivityManagerService extends IBActivityManagerService.Stub imple
         // 1.11: a guest PendingIntent firing (alarm, notification action) must reach its receiver even when the
         // receiver's process is not running — start it, the way the system starts an app for its own broadcast.
         // Plain system broadcasts (the shared receiver's shadows) keep the old rule: running processes only.
+        if (intent == null) {
+            if (pendingResultData != null) pendingResultData.build().finish();
+            return;
+        }
         boolean fromPending = intent.hasCategory(top.niunaijun.blackbox.proxy.ProxyPendingReceiver.CATEGORY_PENDING);
         if (fromPending) {
             intent.removeCategory(top.niunaijun.blackbox.proxy.ProxyPendingReceiver.CATEGORY_PENDING);
         }
+        if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isBlockAutostart()) {
+            String action = intent.getAction();
+            if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                    || "android.intent.action.QUICKBOOT_POWERON".equals(action)
+                    || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) {
+                if (pendingResultData != null) pendingResultData.build().finish();
+                return;
+            }
+        }
         List<ResolveInfo> resolves = BPackageManagerService.get().queryBroadcastReceivers(intent, GET_META_DATA, null, userId);
 
         if (resolves.isEmpty()) {
-            pendingResultData.build().finish();
+            if (pendingResultData != null) pendingResultData.build().finish();
             Slog.d(TAG, "scheduleBroadcastReceiver empty");
             return;
         }

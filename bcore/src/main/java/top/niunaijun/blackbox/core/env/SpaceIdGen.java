@@ -121,4 +121,14 @@ public final class SpaceIdGen {
         int suffix = 100 + (uByte(d[1]) % 900);
         return base + "_" + suffix;
     }
+
+    /** 16-character lowercase hex Android ID (SSAID), stable per space. */
+    public static String androidId(int userId) {
+        byte[] d = digest("android_id", userId, 0);
+        StringBuilder sb = new StringBuilder(16);
+        for (int i = 0; i < 8; i++) {
+            sb.append(String.format(Locale.US, "%02x", uByte(d[i])));
+        }
+        return sb.toString();
+    }
 }

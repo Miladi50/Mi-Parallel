@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Engine Phase B (v1.15.0) -->
+    <string name="eng_android_id_title">Unique Android ID per space</string>
+    <string name="eng_android_id_sub">Gives each space its own Android ID. Keep off for already logged-in apps that bind sessions to it.</string>
+    <string name="eng_incognito_kb_title">Incognito keyboard</string>
+    <string name="eng_incognito_kb_sub">Asks the keyboard not to learn or save words typed in the space.</string>
+    <string name="eng_hide_capture_title">Hide screenshot &amp; recording alerts</string>
+    <string name="eng_hide_capture_sub">Stops apps on Android 14+ from detecting screenshots or screen recording.</string>
+    <string name="eng_hide_vpn_title">Hide VPN status</string>
+    <string name="eng_hide_vpn_sub">Hides Android\'s VPN indicator from apps inside the space (websites still see your VPN IP).</string>
+    <string name="eng_hide_mock_title">Hide mock location flag</string>
+    <string name="eng_hide_mock_sub">Reports fake GPS fixes as real location fixes to apps inside the space.</string>
+    <string name="eng_force_dark_title">Force dark mode</string>
+    <string name="eng_force_dark_sub">Requests dark mode for apps inside the space (Android 10+ force dark where supported).</string>
+    <string name="eng_block_autostart_title">Block auto-start broadcasts</string>
+    <string name="eng_block_autostart_sub">Prevents apps inside the space from waking up on boot or package-replaced broadcasts.</string>
+
+    <string name="space_prefs_section">Display &amp; region (this space)</string>
+    <string name="space_lang_label">Language</string>
+    <string name="space_lang_auto">Default</string>
+    <string name="space_tz_label">Time zone</string>
+    <string name="space_tz_auto">System</string>
+    <string name="space_orient_label">Screen orientation</string>
+    <string name="space_orient_auto">Auto</string>
+    <string name="space_orient_portrait">Portrait</string>
+    <string name="space_orient_landscape">Landscape</string>
+    <string name="space_font_label">Font size</string>
+    <string name="space_font_auto">System</string>
+</resources>

@@ -31,6 +31,20 @@ public final class GuestLocale {
     public static void align(Context guestContext, String pkg, int userId) {
         if (guestContext == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
         try {
+            String forcedTag = SpaceUiConfig.getSpaceLang(userId);
+            if (forcedTag != null && !forcedTag.isEmpty()) {
+                Locale forced = Locale.forLanguageTag(forcedTag);
+                if (forced != null && !forced.getLanguage().isEmpty()) {
+                    LocaleList forcedList = new LocaleList(forced);
+                    LocaleList.setDefault(forcedList);
+                    android.content.res.Resources res = guestContext.getResources();
+                    Configuration c = new Configuration(res.getConfiguration());
+                    c.setLocales(forcedList);
+                    res.updateConfiguration(c, res.getDisplayMetrics());
+                    SpaceLog.i("locale", pkg, userId, "forced space language -> " + forced.toLanguageTag());
+                    return;
+                }
+            }
             Configuration cfg = guestContext.getResources().getConfiguration();
             LocaleList guestList = cfg.getLocales();
             if (guestList == null || guestList.isEmpty()) return;

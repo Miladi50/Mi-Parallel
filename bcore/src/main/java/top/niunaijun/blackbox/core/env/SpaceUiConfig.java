@@ -29,10 +29,21 @@ public class SpaceUiConfig {
     private static Set<String> sMuted = new HashSet<>();
     private static Set<Integer> sMutedSpaces = new HashSet<>();
     private static Map<String, Boolean> sFlags = new HashMap<>();
+    private static Map<Integer, String> sSpaceLang = new HashMap<>();
+    private static Map<Integer, String> sSpaceTz = new HashMap<>();
+    private static Map<Integer, Integer> sSpaceOrient = new HashMap<>();
+    private static Map<Integer, Float> sSpaceFont = new HashMap<>();
     private static boolean sLabel = true;
 
     public static final String FLAG_SPOOF_IDS = "spoof_ids";
+    public static final String FLAG_SPOOF_ANDROID_ID = "spoof_android_id";
     public static final String FLAG_HIDE_DEV_OPTIONS = "hide_dev_options";
+    public static final String FLAG_HIDE_VPN = "hide_vpn";
+    public static final String FLAG_HIDE_MOCK_LOCATION = "hide_mock_location";
+    public static final String FLAG_HIDE_CAPTURE_DETECT = "hide_capture_detect";
+    public static final String FLAG_INCOGNITO_KEYBOARD = "incognito_keyboard";
+    public static final String FLAG_FORCE_DARK = "force_dark";
+    public static final String FLAG_BLOCK_AUTOSTART = "block_autostart";
     public static final String FLAG_PROTECT_CLIPBOARD = "protect_clipboard";
     public static final String FLAG_DISABLE_VIBRATION = "disable_vibration";
     public static final String FLAG_ALLOW_SCREEN_SLEEP = "allow_screen_sleep";
@@ -72,6 +83,10 @@ public class SpaceUiConfig {
         Set<String> muted = new HashSet<>();
         Set<Integer> mutedSpaces = new HashSet<>();
         Map<String, Boolean> flags = new HashMap<>();
+        Map<Integer, String> spaceLang = new HashMap<>();
+        Map<Integer, String> spaceTz = new HashMap<>();
+        Map<Integer, Integer> spaceOrient = new HashMap<>();
+        Map<Integer, Float> spaceFont = new HashMap<>();
         boolean label = true;
         try {
             if (raw != null) {
@@ -90,6 +105,27 @@ public class SpaceUiConfig {
                         }
                     } else if (k.startsWith("flag.")) {
                         flags.put(k.substring(5), !"0".equals(v));
+                    } else if (k.startsWith("lang.")) {
+                        try {
+                            if (!v.isEmpty()) spaceLang.put(Integer.parseInt(k.substring(5)), v);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    } else if (k.startsWith("tz.")) {
+                        try {
+                            if (!v.isEmpty()) spaceTz.put(Integer.parseInt(k.substring(3)), v);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    } else if (k.startsWith("orient.")) {
+                        try {
+                            spaceOrient.put(Integer.parseInt(k.substring(7)), Integer.parseInt(v));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    } else if (k.startsWith("font.")) {
+                        try {
+                            float fs = Float.parseFloat(v);
+                            if (fs > 0f && fs <= 3f) spaceFont.put(Integer.parseInt(k.substring(5)), fs);
+                        } catch (NumberFormatException ignored) {
+                        }
                     } else if (k.startsWith("name.")) {
                         try {
                             names.put(Integer.parseInt(k.substring(5)), v);
@@ -106,6 +142,10 @@ public class SpaceUiConfig {
         sMuted = muted;
         sMutedSpaces = mutedSpaces;
         sFlags = flags;
+        sSpaceLang = spaceLang;
+        sSpaceTz = spaceTz;
+        sSpaceOrient = spaceOrient;
+        sSpaceFont = spaceFont;
         sLabel = label;
         sStamp = stamp;
     }
@@ -122,6 +162,26 @@ public class SpaceUiConfig {
         for (Integer uid : sMutedSpaces) sb.append("mute_space=").append(uid).append('\n');
         for (Map.Entry<String, Boolean> e : sFlags.entrySet()) {
             sb.append("flag.").append(e.getKey()).append('=').append(Boolean.TRUE.equals(e.getValue()) ? 1 : 0).append('\n');
+        }
+        for (Map.Entry<Integer, String> e : sSpaceLang.entrySet()) {
+            if (e.getValue() != null && !e.getValue().isEmpty()) {
+                sb.append("lang.").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+            }
+        }
+        for (Map.Entry<Integer, String> e : sSpaceTz.entrySet()) {
+            if (e.getValue() != null && !e.getValue().isEmpty()) {
+                sb.append("tz.").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+            }
+        }
+        for (Map.Entry<Integer, Integer> e : sSpaceOrient.entrySet()) {
+            if (e.getValue() != null && e.getValue() != 0) {
+                sb.append("orient.").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+            }
+        }
+        for (Map.Entry<Integer, Float> e : sSpaceFont.entrySet()) {
+            if (e.getValue() != null && e.getValue() > 0f) {
+                sb.append("font.").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+            }
         }
         try {
             FileUtils.mkdirs(BEnvironment.getSystemDir());
@@ -152,7 +212,14 @@ public class SpaceUiConfig {
     }
 
     public static boolean isSpoofIds() { return getFlag(FLAG_SPOOF_IDS, true); }
+    public static boolean isSpoofAndroidId() { return getFlag(FLAG_SPOOF_ANDROID_ID, false); }
     public static boolean isHideDevOptions() { return getFlag(FLAG_HIDE_DEV_OPTIONS, false); }
+    public static boolean isHideVpn() { return getFlag(FLAG_HIDE_VPN, false); }
+    public static boolean isHideMockLocation() { return getFlag(FLAG_HIDE_MOCK_LOCATION, false); }
+    public static boolean isHideCaptureDetect() { return getFlag(FLAG_HIDE_CAPTURE_DETECT, false); }
+    public static boolean isIncognitoKeyboard() { return getFlag(FLAG_INCOGNITO_KEYBOARD, false); }
+    public static boolean isForceDark() { return getFlag(FLAG_FORCE_DARK, false); }
+    public static boolean isBlockAutostart() { return getFlag(FLAG_BLOCK_AUTOSTART, false); }
     public static boolean isProtectClipboard() { return getFlag(FLAG_PROTECT_CLIPBOARD, false); }
     public static boolean isDisableVibration() { return getFlag(FLAG_DISABLE_VIBRATION, false); }
     public static boolean isAllowScreenSleep() { return getFlag(FLAG_ALLOW_SCREEN_SLEEP, false); }
@@ -162,6 +229,98 @@ public class SpaceUiConfig {
     public static boolean isShareDcim() { return getFlag(FLAG_SHARE_DCIM, false); }
     public static boolean isShareDownload() { return getFlag(FLAG_SHARE_DOWNLOAD, false); }
     public static boolean isIsolateSpaceApps() { return getFlag(FLAG_ISOLATE_SPACE_APPS, false); }
+
+    public static synchronized String getSpaceLang(int userId) {
+        load();
+        String v = sSpaceLang.get(userId);
+        return v == null ? "" : v;
+    }
+
+    public static synchronized void setSpaceLang(int userId, String lang) {
+        load();
+        String clean = lang == null ? "" : lang.replace('\n', ' ').replace('\r', ' ').trim();
+        String prev = sSpaceLang.get(userId);
+        if (clean.isEmpty()) {
+            if (prev == null) return;
+            sSpaceLang.remove(userId);
+        } else {
+            if (clean.equals(prev)) return;
+            sSpaceLang.put(userId, clean);
+        }
+        save();
+    }
+
+    public static synchronized String getSpaceTz(int userId) {
+        load();
+        String v = sSpaceTz.get(userId);
+        return v == null ? "" : v;
+    }
+
+    public static synchronized void setSpaceTz(int userId, String tz) {
+        load();
+        String clean = tz == null ? "" : tz.replace('\n', ' ').replace('\r', ' ').trim();
+        String prev = sSpaceTz.get(userId);
+        if (clean.isEmpty()) {
+            if (prev == null) return;
+            sSpaceTz.remove(userId);
+        } else {
+            if (clean.equals(prev)) return;
+            sSpaceTz.put(userId, clean);
+        }
+        save();
+    }
+
+    /** 0 = auto, 1 = portrait, 2 = landscape. */
+    public static synchronized int getSpaceOrientation(int userId) {
+        load();
+        Integer v = sSpaceOrient.get(userId);
+        return v == null ? 0 : v;
+    }
+
+    public static synchronized void setSpaceOrientation(int userId, int mode) {
+        load();
+        int clean = (mode == 1 || mode == 2) ? mode : 0;
+        Integer prev = sSpaceOrient.get(userId);
+        if (clean == 0) {
+            if (prev == null) return;
+            sSpaceOrient.remove(userId);
+        } else {
+            if (prev != null && prev == clean) return;
+            sSpaceOrient.put(userId, clean);
+        }
+        save();
+    }
+
+    /** 0f = system default, else custom fontScale (0.85..1.3). */
+    public static synchronized float getSpaceFontScale(int userId) {
+        load();
+        Float v = sSpaceFont.get(userId);
+        return v == null ? 0f : v;
+    }
+
+    public static synchronized void setSpaceFontScale(int userId, float scale) {
+        load();
+        float clean = (scale >= 0.7f && scale <= 1.8f) ? scale : 0f;
+        Float prev = sSpaceFont.get(userId);
+        if (clean == 0f) {
+            if (prev == null) return;
+            sSpaceFont.remove(userId);
+        } else {
+            if (prev != null && Math.abs(prev - clean) < 0.001f) return;
+            sSpaceFont.put(userId, clean);
+        }
+        save();
+    }
+
+    public static synchronized void clearSpaceSettings(int userId) {
+        load();
+        boolean changed = sMutedSpaces.remove(userId);
+        changed |= (sSpaceLang.remove(userId) != null);
+        changed |= (sSpaceTz.remove(userId) != null);
+        changed |= (sSpaceOrient.remove(userId) != null);
+        changed |= (sSpaceFont.remove(userId) != null);
+        if (changed) save();
+    }
 
     /** The user's name for the space, or null for the default "Space N" (N = userId + 1). */
     public static synchronized String spaceName(int userId) {

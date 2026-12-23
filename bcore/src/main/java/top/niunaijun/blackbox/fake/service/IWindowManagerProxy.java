@@ -45,4 +45,26 @@ public class IWindowManagerProxy extends BinderInvocationStub {
             return IWindowSessionProxy.getProxyInvocation();
         }
     }
+
+    @ProxyMethod("registerScreenRecordingCallback")
+    public static class RegisterScreenRecordingCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideCaptureDetect()) {
+                return false;
+            }
+            return method.invoke(who, args);
+        }
+    }
+
+    @ProxyMethod("unregisterScreenRecordingCallback")
+    public static class UnregisterScreenRecordingCallback extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (top.niunaijun.blackbox.core.env.SpaceUiConfig.isHideCaptureDetect()) {
+                return null;
+            }
+            return method.invoke(who, args);
+        }
+    }
 }
