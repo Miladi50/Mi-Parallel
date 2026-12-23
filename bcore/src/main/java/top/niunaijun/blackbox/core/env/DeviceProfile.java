@@ -140,10 +140,39 @@ public class DeviceProfile {
         return map;
     }
 
+    private static String key(String packageName, int userId) {
+        return userId + "/" + packageName;
+    }
+
+    public static synchronized String get(String packageName, int userId) {
+        if (packageName == null) return OFF;
+        Map<String, String> map = all();
+        String k = key(packageName, userId);
+        if (map.containsKey(k)) {
+            String v = map.get(k);
+            return (v == null || v.isEmpty()) ? OFF : v;
+        }
+        String legacy = map.get(packageName);
+        return (legacy == null || legacy.isEmpty()) ? OFF : legacy;
+    }
+
     public static synchronized String get(String packageName) {
         if (packageName == null) return OFF;
         String v = all().get(packageName);
-        return v == null ? OFF : v;
+        return (v == null || v.isEmpty()) ? OFF : v;
+    }
+
+    public static synchronized void set(String packageName, int userId, String profileId) {
+        if (packageName == null) return;
+        Map<String, String> map = all();
+        String k = key(packageName, userId);
+        if (profileId == null || OFF.equals(profileId)) {
+            if (map.containsKey(packageName)) map.put(k, OFF);
+            else map.remove(k);
+        } else {
+            map.put(k, profileId);
+        }
+        writeAll(map);
     }
 
     public static synchronized void set(String packageName, String profileId) {
@@ -151,6 +180,18 @@ public class DeviceProfile {
         Map<String, String> map = all();
         if (profileId == null || OFF.equals(profileId)) map.remove(packageName);
         else map.put(packageName, profileId);
+        writeAll(map);
+    }
+
+    public static synchronized void remove(String packageName, int userId) {
+        if (packageName == null) return;
+        Map<String, String> map = all();
+        if (map.remove(key(packageName, userId)) != null) {
+            writeAll(map);
+        }
+    }
+
+    private static void writeAll(Map<String, String> map) {
         try {
             StringBuilder sb = new StringBuilder();
             for (Map.Entry<String, String> e : map.entrySet()) sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');

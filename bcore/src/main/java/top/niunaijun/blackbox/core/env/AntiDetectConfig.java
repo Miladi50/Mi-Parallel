@@ -41,10 +41,40 @@ public class AntiDetectConfig {
         return set;
     }
 
-    /** Bypass is off unless the package is explicitly in the on-list. */
+    private static String key(String packageName, int userId) {
+        return userId + "/" + packageName;
+    }
+
+    /** Per-space bypass check (falls back to legacy package-only entry when no per-space override exists). */
+    public static synchronized boolean isEnabled(String packageName, int userId) {
+        if (packageName == null) return false;
+        Set<String> set = enabledSet();
+        String k = key(packageName, userId);
+        if (set.contains(k)) return true;
+        if (set.contains("!" + k)) return false;
+        return set.contains(packageName);
+    }
+
+    /** Legacy global check (kept for callers without a userId). */
     public static synchronized boolean isEnabled(String packageName) {
         if (packageName == null) return false;
         return enabledSet().contains(packageName);
+    }
+
+    /** Per-space bypass toggle; does not affect other spaces for the same package. */
+    public static synchronized void setEnabled(String packageName, int userId, boolean enabled) {
+        if (packageName == null) return;
+        Set<String> set = enabledSet();
+        String k = key(packageName, userId);
+        String offK = "!" + k;
+        boolean changed = set.remove(k) | set.remove(offK);
+        if (enabled) {
+            changed |= set.add(k);
+        } else if (set.contains(packageName)) {
+            changed |= set.add(offK);
+        }
+        if (!changed) return;
+        writeSet(set);
     }
 
     public static synchronized void setEnabled(String packageName, boolean enabled) {
@@ -52,6 +82,19 @@ public class AntiDetectConfig {
         Set<String> set = enabledSet();
         boolean changed = enabled ? set.add(packageName) : set.remove(packageName);
         if (!changed) return;
+        writeSet(set);
+    }
+
+    public static synchronized void remove(String packageName, int userId) {
+        if (packageName == null) return;
+        Set<String> set = enabledSet();
+        String k = key(packageName, userId);
+        if (set.remove(k) | set.remove("!" + k)) {
+            writeSet(set);
+        }
+    }
+
+    private static void writeSet(Set<String> set) {
         try {
             StringBuilder sb = new StringBuilder();
             for (String p : set) sb.append(p).append('\n');

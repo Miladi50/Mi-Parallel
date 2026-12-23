@@ -64,10 +64,15 @@ fun DevicePickerSheet(current: String, onDismiss: () -> Unit, onPick: (DeviceCat
     var brand by remember { mutableStateOf<String?>(null) }
     val currentName = DeviceCatalog.displayOf(current)
 
-    val loaded by produceState(DeviceCatalog.loaded) {
-        if (!DeviceCatalog.loaded) withContext(Dispatchers.IO) { DeviceCatalog.load(context) }
-        value = DeviceCatalog.loaded
+    var attempt by remember { mutableStateOf(0) }
+    val loadState by produceState(if (DeviceCatalog.loaded) 1 else 0, attempt) {
+        value = if (DeviceCatalog.loaded) 1 else 0
+        if (!DeviceCatalog.loaded) {
+            val ok = withContext(Dispatchers.IO) { DeviceCatalog.load(context) }
+            value = if (ok) 1 else -1
+        }
     }
+    val loaded = loadState == 1
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 20.dp)) {
@@ -83,6 +88,14 @@ fun DevicePickerSheet(current: String, onDismiss: () -> Unit, onPick: (DeviceCat
             )
             Spacer(Modifier.height(8.dp))
 
+            if (loadState == -1) {
+                Column(Modifier.padding(vertical = 24.dp)) {
+                    Text(stringResource(R.string.space_device_load_failed), style = MaterialTheme.typography.bodyMedium, color = c.error)
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.launch_retry)) }
+                }
+                return@Column
+            }
             if (!loaded) {
                 Text(stringResource(R.string.space_device_loading), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
                 return@Column

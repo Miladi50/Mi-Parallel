@@ -33,14 +33,26 @@ public class SpaceUiConfig {
 
     private static synchronized void load() {
         File f = file();
-        long stamp = f.isFile() ? f.lastModified() ^ f.length() : 0;
+        byte[] raw = null;
+        long stamp = 0;
+        if (f.isFile()) {
+            try {
+                raw = FileUtils.toByteArray(f);
+                java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+                crc.update(raw);
+                stamp = (((long) raw.length) << 32) ^ crc.getValue();
+            } catch (Throwable t) {
+                Slog.w(TAG, "read failed: " + t.getMessage());
+                return;
+            }
+        }
         if (stamp == sStamp) return;
         Map<Integer, String> names = new HashMap<>();
         Set<String> muted = new HashSet<>();
         boolean label = true;
         try {
-            if (f.isFile()) {
-                String data = new String(FileUtils.toByteArray(f), StandardCharsets.UTF_8);
+            if (raw != null) {
+                String data = new String(raw, StandardCharsets.UTF_8);
                 for (String line : data.split("\n")) {
                     int eq = line.indexOf('=');
                     if (eq <= 0) continue;
@@ -57,7 +69,8 @@ public class SpaceUiConfig {
                 }
             }
         } catch (Throwable t) {
-            Slog.w(TAG, "read failed: " + t.getMessage());
+            Slog.w(TAG, "parse failed: " + t.getMessage());
+            return;
         }
         sNames = names;
         sMuted = muted;

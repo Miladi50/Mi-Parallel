@@ -93,7 +93,9 @@ object LogStore {
     /** Builds the report zip: summary, event log, crash reports, app states and a logcat capture of Mi Parallel's processes. */
     fun buildReport(context: Context, summary: String): File {
         val r = root(context)
-        val dir = File(context.cacheDir, "reports").apply { deleteRecursively(); mkdirs() }
+        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+        dir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val out = File(dir, "miparallel-report-$stamp.zip")
         ZipOutputStream(out.outputStream().buffered()).use { zip ->
@@ -103,14 +105,50 @@ object LogStore {
             File(r, "crashes").listFiles()?.filter { it.isFile }?.forEach { put("crashes/${it.name}", it.readBytes()) }
             File(r, "state").listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { put("state/${it.name}", it.readBytes()) }
             // apps in the space run in Mi Parallel's own processes (same uid), so their log lines are readable here
-            runCatching {
-                val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "6000").redirectErrorStream(true).start()
-                val bytes = p.inputStream.readBytes(); p.waitFor()
-                put("logcat.txt", bytes)
-            }
+            captureLogcat()?.let { put("logcat.txt", it) }
         }
         return out
     }
+
+    private fun captureLogcat(): ByteArray? = runCatching {
+        val maxBytes = 2 * 1024 * 1024
+        val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "6000").redirectErrorStream(true).start()
+        val buf = java.io.ByteArrayOutputStream()
+        var truncated = false
+        val reader = Thread({
+            runCatching {
+                p.inputStream.use { ins ->
+                    val chunk = ByteArray(8192)
+                    while (true) {
+                        val n = ins.read(chunk)
+                        if (n <= 0) break
+                        val remain = maxBytes - buf.size()
+                        if (remain <= 0) {
+                            truncated = true
+                            break
+                        }
+                        buf.write(chunk, 0, minOf(n, remain))
+                        if (n > remain) {
+                            truncated = true
+                            break
+                        }
+                    }
+                }
+            }
+        }, "mp-logcat-reader").apply { isDaemon = true; start() }
+        try {
+            if (!p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                truncated = true
+                p.destroyForcibly()
+            }
+            reader.join(1000)
+        } finally {
+            runCatching { p.inputStream.close() }
+            p.destroy()
+        }
+        if (truncated) buf.write("\n[logcat truncated]\n".toByteArray())
+        buf.toByteArray()
+    }.getOrNull()
 
     fun header(context: Context): String = buildString {
         append("Mi Parallel ").append(BuildConfigShim.versionName(context)).append(" (").append(BuildConfigShim.versionCode(context)).append(")\n")

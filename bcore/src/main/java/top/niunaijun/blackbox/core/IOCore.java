@@ -143,7 +143,7 @@ public class IOCore {
             }
             // Mi Parallel 1.3: with the per-app bypass on, hide root binaries and serve scrubbed /proc copies. Both
             // ride on this same redirect table (substitution only, never denial) — see AntiDetect for why.
-            boolean bypass = top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(packageName);
+            boolean bypass = top.niunaijun.blackbox.core.env.AntiDetectConfig.isEnabled(packageName, BlackBoxCore.getUserId());
             if (BlackBoxCore.get().isHideRoot() || bypass) {
                 hideRoot(rule);
             }

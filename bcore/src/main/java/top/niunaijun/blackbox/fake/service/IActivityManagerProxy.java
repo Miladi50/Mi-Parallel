@@ -118,7 +118,7 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             return safeDefault(method, methodName);
         } catch (Exception e) {
             Slog.e(TAG, "ActivityManager invoke: Unexpected error in " + method.getName(), e);
-            return super.invoke(proxy, method, args);
+            throw e;
         }
     }
 
@@ -217,6 +217,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                                         providerInfo.packageName,
                                         providerInfo.processName,
                                         BActivityThread.getUserId());
+                        if (appConfig == null) {
+                            return null;
+                        }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);
@@ -909,8 +912,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 IIntentReceiver proxy = InnerReceiverDelegate.createProxy(intentReceiver);
 
                 WeakReference<?> weakReference = BRLoadedApkReceiverDispatcherInnerReceiver.get(intentReceiver).mDispatcher();
-                if (weakReference != null) {
-                    BRLoadedApkReceiverDispatcher.get(weakReference.get())._set_mIIntentReceiver(proxy);
+                Object dispatcher = weakReference != null ? weakReference.get() : null;
+                if (dispatcher != null) {
+                    BRLoadedApkReceiverDispatcher.get(dispatcher)._set_mIIntentReceiver(proxy);
                 }
 
                 args[receiverIndex] = proxy;
@@ -960,8 +964,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                 IIntentReceiver proxy = InnerReceiverDelegate.createProxy(intentReceiver);
 
                 WeakReference<?> weakReference = BRLoadedApkReceiverDispatcherInnerReceiver.get(intentReceiver).mDispatcher();
-                if (weakReference != null) {
-                    BRLoadedApkReceiverDispatcher.get(weakReference.get())._set_mIIntentReceiver(proxy);
+                Object dispatcher = weakReference != null ? weakReference.get() : null;
+                if (dispatcher != null) {
+                    BRLoadedApkReceiverDispatcher.get(dispatcher)._set_mIIntentReceiver(proxy);
                 }
 
                 args[receiverIndex] = proxy;
