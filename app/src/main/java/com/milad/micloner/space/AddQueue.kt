@@ -69,15 +69,19 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
         list.map { j -> if (j.userId == userId && j.icon == null && icons[j.packageName] != null) j.copy(icon = icons[j.packageName]) else j }
     }
 
+    @Synchronized
     fun enqueueApk(apk: File, userId: Int) {
         // read the package name, label and icon from the APK itself so the progress card can show them
         val pm = context.packageManager
         @Suppress("DEPRECATION")
         val pi = runCatching { pm.getPackageArchiveInfo(apk.absolutePath, 0) }.getOrNull()
+        val pkgName = pi?.packageName ?: apk.name
+        val alreadyInFlight = _jobs.value.any { it.userId == userId && !it.stage.finished && it.apk?.absolutePath == apk.absolutePath }
+        if (alreadyInFlight) return
         val ai = pi?.applicationInfo?.apply { sourceDir = apk.absolutePath; publicSourceDir = apk.absolutePath }
         val label = ai?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: apk.name
         val icon = ai?.let { runCatching { SpaceStore.toBitmap(pm.getApplicationIcon(it), 144) }.getOrNull() }
-        _jobs.update { it + AddJob(nextId++, pi?.packageName ?: apk.name, label, icon, userId, apk = apk) }
+        _jobs.update { it + AddJob(nextId++, pkgName, label, icon, userId, apk = apk) }
         kick()
     }
 
@@ -96,11 +100,22 @@ class AddQueue(private val context: Context, private val scope: CoroutineScope, 
     private fun set(id: Long, f: (AddJob) -> AddJob) = _jobs.update { list -> list.map { if (it.id == id) f(it) else it } }
 
     @Synchronized
+    private fun nextWaitingOrFinish(): AddJob? {
+        val next = _jobs.value.firstOrNull { it.stage == AddStage.WAITING }
+        if (next == null) {
+            worker = null
+            return null
+        }
+        set(next.id) { it.copy(stage = AddStage.PREPARING, startedAt = System.currentTimeMillis()) }
+        return next
+    }
+
+    @Synchronized
     private fun kick() {
         if (worker?.isActive == true) return
         worker = scope.launch(Dispatchers.IO) {
             while (true) {
-                val job = _jobs.value.firstOrNull { it.stage == AddStage.WAITING } ?: break
+                val job = nextWaitingOrFinish() ?: break
                 // One job must never take the whole queue down: an unexpected throw used to kill the
                 // worker, leaving every later tap stuck at WAITING with no ring and no error.
                 try {

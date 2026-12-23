@@ -43,13 +43,42 @@ object SelfUpdater {
     const val THROTTLE_MS = 12L * 60 * 60 * 1000
     private const val ACTION_INSTALL_STATUS = "com.milad.miparallel.UPDATE_STATUS"
 
-    private fun open(url: String, ctx: Context, followRedirects: Boolean = true): HttpURLConnection {
-        require(SelfUpdate.allowedUrl(url)) { "blocked host" }
-        return (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = followRedirects
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "MiParallel/" + BuildConfigShim.versionName(ctx))
+    private val stateLock = Any()
+
+    private fun tryEnter(newState: State): State? = synchronized(stateLock) {
+        val cur = _state.value
+        if (cur is State.Downloading || cur is State.Installing) return@synchronized cur
+        _state.value = newState
+        null
+    }
+
+    private fun open(url: String, ctx: Context, accept: String = "application/vnd.github+json", followRedirects: Boolean = true): HttpURLConnection {
+        var current = url
+        var hops = 0
+        while (true) {
+            require(SelfUpdate.allowedUrl(current)) { "blocked host" }
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = false
+                setRequestProperty("Accept", accept)
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", "MiParallel/" + BuildConfigShim.versionName(ctx))
+            }
+            if (!followRedirects) return conn
+            val code = try {
+                conn.responseCode
+            } catch (t: Throwable) {
+                conn.disconnect()
+                throw t
+            }
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                require(!loc.isNullOrBlank() && hops < 5) { "invalid redirect" }
+                current = URL(URL(current), loc).toString()
+                hops++
+                continue
+            }
+            return conn
         }
     }
 
@@ -63,9 +92,8 @@ object SelfUpdater {
 
     /** Latest tag from the github.com redirect (no API, no rate limit). */
     private fun latestTagFromWeb(ctx: Context): String? = runCatching {
-        val c = open(SelfUpdate.WEB_LATEST, ctx, followRedirects = false)
+        val c = open(SelfUpdate.WEB_LATEST, ctx, accept = "text/html", followRedirects = false)
         try {
-            c.setRequestProperty("Accept", "text/html")
             val loc = c.getHeaderField("Location") ?: return null
             loc.substringAfter("/releases/tag/", "").substringBefore('?').takeIf { it.isNotBlank() }
         } finally { c.disconnect() }
@@ -73,17 +101,18 @@ object SelfUpdater {
 
     /** Asks GitHub for the latest release. [manual] = the user tapped "Check for updates" (ignores skip/later). */
     suspend fun check(graph: AppGraph, manual: Boolean): State = withContext(Dispatchers.IO) {
+        tryEnter(State.Checking)?.let { return@withContext it }
         val ctx = graph.context
-        _state.value = State.Checking
         val mine = BuildConfigShim.versionName(ctx)
-        val result: State = runCatching {
+        val result: State = try {
             val c = open(SelfUpdate.API_LATEST, ctx)
             try {
                 when (val code = c.responseCode) {
                     200 -> {
                         val body = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
-                        val rel = SelfUpdate.parseRelease(body) ?: return@runCatching State.Failed("no release")
-                        if (SelfUpdate.isNewer(rel.tag, mine)) State.Available(rel) else State.UpToDate
+                        val rel = SelfUpdate.parseRelease(body)
+                        if (rel == null) State.Failed("no release")
+                        else if (SelfUpdate.isNewer(rel.tag, mine)) State.Available(rel) else State.UpToDate
                     }
                     403, 429 -> {
                         // Rate limited (60 requests/hour per IP without a token; shared mobile IPs hit it often).
@@ -100,7 +129,12 @@ object SelfUpdater {
                     else -> State.Failed("HTTP $code")
                 }
             } finally { c.disconnect() }
-        }.getOrElse { State.Failed(it.message ?: it.javaClass.simpleName) }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            if (_state.value is State.Checking) _state.value = State.Idle
+            throw ce
+        } catch (t: Throwable) {
+            State.Failed(t.message ?: t.javaClass.simpleName)
+        }
         // a rate-limited automatic check is retried after the reset instead of 12 h later
         val stamp = if (result is State.Failed && result.rateLimitedUntil > 0) result.rateLimitedUntil - THROTTLE_MS else System.currentTimeMillis()
         graph.settings.setLastUpdateCheck(stamp)
@@ -120,15 +154,14 @@ object SelfUpdater {
 
     /** Downloads the APK asset with progress, verifies package, version and signer, then installs it. */
     suspend fun downloadAndInstall(graph: AppGraph, rel: SelfUpdate.Release): State = withContext(Dispatchers.IO) {
+        tryEnter(State.Downloading(rel, 0f))?.let { return@withContext it }
         val ctx = graph.context
         val url = rel.apkUrl ?: return@withContext State.Failed("no APK in this release").also { _state.value = it }
         val dir = File(ctx.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
         val out = File(dir, "MiParallel-${rel.tag}.apk")
-        val dl = runCatching {
-            _state.value = State.Downloading(rel, 0f)
-            val c = open(url, ctx)
+        val dlErr: String? = try {
+            val c = open(url, ctx, accept = "application/octet-stream")
             try {
-                c.setRequestProperty("Accept", "application/octet-stream")
                 if (c.responseCode != 200) error("HTTP ${c.responseCode}")
                 val total = c.contentLengthLong.takeIf { it > 0 } ?: rel.apkSize
                 c.inputStream.use { inp ->
@@ -142,8 +175,18 @@ object SelfUpdater {
                     }
                 }
             } finally { c.disconnect() }
+            null
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            out.delete()
+            _state.value = State.Available(rel)
+            throw ce
+        } catch (t: Throwable) {
+            t.message ?: t.javaClass.simpleName
         }
-        if (dl.isFailure) return@withContext State.Failed("download failed: ${dl.exceptionOrNull()?.message}").also { _state.value = it; out.delete() }
+        if (dlErr != null) {
+            out.delete()
+            return@withContext State.Failed("download failed: $dlErr").also { _state.value = it }
+        }
         val pm = ctx.packageManager
         val info = pm.getPackageArchiveInfo(out.path, 0)
         val code = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong() } ?: -1
@@ -161,7 +204,10 @@ object SelfUpdater {
         }
         DiagnosticsLog.event(ctx, "update", "self-update ${rel.tag} verified (cert ${SelfUpdate.RELEASE_CERT_SHA256.take(8)}…), installing")
         _state.value = State.Installing(rel)
-        val final = runCatching { install(ctx, out); State.Installing(rel) as State }.getOrElse { State.Failed(it.message ?: "install failed") }
+        val final = runCatching { install(ctx, out); State.Installing(rel) as State }.getOrElse {
+            out.delete()
+            State.Failed(it.message ?: "install failed")
+        }
         _state.value = final
         final
     }
@@ -174,11 +220,16 @@ object SelfUpdater {
             setSize(apk.length())
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            apk.inputStream().use { inp -> session.openWrite("base.apk", 0, apk.length()).use { o -> inp.copyTo(o); session.fsync(o) } }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val pi = PendingIntent.getBroadcast(ctx, id, Intent(ACTION_INSTALL_STATUS).setPackage(ctx.packageName), flags)
-            session.commit(pi.intentSender)
+        try {
+            installer.openSession(id).use { session ->
+                apk.inputStream().use { inp -> session.openWrite("base.apk", 0, apk.length()).use { o -> inp.copyTo(o); session.fsync(o) } }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val pi = PendingIntent.getBroadcast(ctx, id, Intent(ACTION_INSTALL_STATUS).setPackage(ctx.packageName), flags)
+                session.commit(pi.intentSender)
+            }
+        } catch (t: Throwable) {
+            runCatching { installer.abandonSession(id) }
+            throw t
         }
     }
 
@@ -189,11 +240,22 @@ object SelfUpdater {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     @Suppress("DEPRECATION")
                     val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                    confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(confirm) }
+                    if (confirm == null) {
+                        _state.value = State.Failed("missing install confirmation intent")
+                        return
+                    }
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(confirm) }.onFailure { e ->
+                        DiagnosticsLog.event(context, "update", "self-update confirmation blocked: ${e.message}")
+                        _state.value = State.Failed("could not open installer: ${e.message ?: e.javaClass.simpleName}")
+                    }
                 }
-                PackageInstaller.STATUS_SUCCESS -> Unit
+                PackageInstaller.STATUS_SUCCESS -> {
+                    runCatching { File(context.cacheDir, "update").deleteRecursively() }
+                    _state.value = State.Idle
+                }
                 else -> {
+                    runCatching { File(context.cacheDir, "update").deleteRecursively() }
                     val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                     DiagnosticsLog.event(context, "update", "self-update install failed: $msg")
                     _state.value = State.Failed(msg)

@@ -108,8 +108,10 @@ class MainActivity : AppCompatActivity() {
             exitStarted = true
             com.milad.micloner.ui.SplashExit.run(provider, motion) { revealed = true }
         }
-        incomingApk = incomingUri(intent)
-        if (savedInstanceState == null) openRequest = openRequestOf(intent)
+        if (savedInstanceState == null) {
+            incomingApk = incomingUri(intent)
+            openRequest = openRequestOf(intent)
+        }
         setContent {
             val settings by graph.settings.settings.collectAsStateWithLifecycle(AppSettings())
             // v1.5.0 #69 theme presets / My themes, #70 in-app text size
@@ -185,10 +187,12 @@ class MainActivity : AppCompatActivity() {
     /** Deep link: OpenRequest(screen, pkg, crash file) from a notification, the launch splash or a shortcut. */
     private fun openRequestOf(i: Intent?): com.milad.micloner.ui.OpenRequest? {
         val open = i?.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_OPEN) ?: return null
+        val rawFile = i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_FILE)
+        val safeFile = rawFile?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains('\\') && !it.contains("..") && !it.contains('\u0000') }
         return com.milad.micloner.ui.OpenRequest(
             open,
             i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_PKG),
-            i.getStringExtra(com.milad.micloner.core.Notifications.EXTRA_LOG_FILE),
+            safeFile,
             i.getIntExtra("space_user", -1),
         )
     }

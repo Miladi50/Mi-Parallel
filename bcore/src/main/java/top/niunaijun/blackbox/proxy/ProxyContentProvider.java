@@ -25,9 +25,14 @@ public class ProxyContentProvider extends ContentProvider {
     @Override
     public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
         if (method.equals("_Black_|_init_process_")) {
-            assert extras != null;
+            if (extras == null) {
+                return null;
+            }
             extras.setClassLoader(AppConfig.class.getClassLoader());
             AppConfig appConfig = extras.getParcelable(AppConfig.KEY);
+            if (appConfig == null) {
+                return null;
+            }
             BlackBoxCore.currentActivityThread().initProcess(appConfig);
 
             Bundle bundle = new Bundle();

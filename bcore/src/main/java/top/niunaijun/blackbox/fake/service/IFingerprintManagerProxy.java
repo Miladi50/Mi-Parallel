@@ -4,7 +4,6 @@ import android.content.Context;
 import android.os.IBinder;
 
 import black.android.os.BRServiceManager;
-import black.android.view.BRIGraphicsStatsStub;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.service.base.PkgMethodProxy;
 
@@ -16,12 +15,22 @@ public class IFingerprintManagerProxy extends BinderInvocationStub {
 
     @Override
     protected Object getWho() {
-        return BRIGraphicsStatsStub.get().asInterface(BRServiceManager.get().getService(Context.FINGERPRINT_SERVICE));
+        try {
+            IBinder binder = BRServiceManager.get().getService(Context.FINGERPRINT_SERVICE);
+            if (binder == null) return null;
+            return Class.forName("android.hardware.fingerprint.IFingerprintService$Stub")
+                    .getMethod("asInterface", IBinder.class)
+                    .invoke(null, binder);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     @Override
     protected void inject(Object baseInvocation, Object proxyInvocation) {
-        replaceSystemService(Context.FINGERPRINT_SERVICE);
+        if (proxyInvocation != null) {
+            replaceSystemService(Context.FINGERPRINT_SERVICE);
+        }
     }
 
     @Override

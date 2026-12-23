@@ -59,44 +59,58 @@ import com.milad.micloner.MainActivity
 import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
 import com.milad.micloner.core.Notifications
+import com.milad.micloner.core.PinHash
 import com.milad.micloner.data.AppSettings
+import com.milad.micloner.ui.components.PinPad
 import com.milad.micloner.ui.theme.MiParallelTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.niunaijun.blackbox.utils.SpaceLog
 import java.io.File
 
 /**
- * Opens an app inside its parallel space (grid, home-screen shortcuts). A locked app asks for the fingerprint / screen
- * lock first. While the app starts, a splash with its icon and the current stage is shown; it closes as soon as the
- * app's first screen is up, and turns into an error with "View log" when the start fails, crashes or takes too long.
+ * Opens an app inside its parallel space (grid, home-screen shortcuts). Enforces Mi Parallel's PIN lock when opened
+ * from outside Mi Parallel (e.g. a home-screen shortcut) and the app's own biometric / screen lock (with PIN fallback,
+ * never fail-open). While the app starts, a splash with its icon and the current stage is shown; it closes as soon as
+ * the app's first screen is up, and turns into an error with "View log" when the start fails, crashes or takes too long.
  */
 class SpaceLaunchActivity : AppCompatActivity() {
     companion object {
         const val ACTION = "com.milad.miparallel.space.LAUNCH"
         const val EXTRA_PKG = "space_pkg"
         const val EXTRA_USER = "space_user"
-        /** Set by the Space screen when the user already passed the lock there. */
-        const val EXTRA_UNLOCKED = "space_unlocked"
+        /** Set by SpaceScreen when the user already passed Mi Parallel's global PIN gate (never bypasses per-app lock). */
+        const val EXTRA_APP_PIN_UNLOCKED = "space_pin_unlocked"
+        private const val STATE_AUTH_DONE = "auth_done"
         const val TIMEOUT_MS = 25_000L
     }
 
-    private enum class Phase { LOCKED, STARTING, SLOW, FAILED }
+    private enum class Phase { PIN, LOCKED, STARTING, SLOW, FAILED }
 
     private var phase by mutableStateOf(Phase.STARTING)
+    private var pinStored by mutableStateOf<String?>(null)
+    private var pinError by mutableStateOf<String?>(null)
     private var stage by mutableStateOf("")
     private var error by mutableStateOf<String?>(null)
     private var crashFile by mutableStateOf<String?>(null)
     private var watcher: Job? = null
+    private var authDone = false
     private var pkg = ""
     private var user = 0
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_AUTH_DONE, authDone)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pkg = intent.getStringExtra(EXTRA_PKG).orEmpty()
         user = intent.getIntExtra(EXTRA_USER, 0)
+        authDone = savedInstanceState?.getBoolean(STATE_AUTH_DONE, false) ?: false
         val app = application as MiParallelApp
         val store = app.space
         if (pkg.isBlank() || store == null || !store.available) {
@@ -112,14 +126,37 @@ class SpaceLaunchActivity : AppCompatActivity() {
             val themeId by app.graph.v150.theme.collectAsStateWithLifecycle()
             val myThemes by app.graph.v150.myThemes.collectAsStateWithLifecycle()
             MiParallelTheme(settings, themeId, myThemes) {
-                Splash(label, icon, spaceName)
+                Splash(label, icon, spaceName, store)
             }
         }
-        if (savedInstanceState != null) { finish(); return }
-        if (store.isLocked(pkg, user) && !intent.getBooleanExtra(EXTRA_UNLOCKED, false)) {
-            phase = Phase.LOCKED
-            unlockThen { open(store) }
-        } else open(store)
+        if (authDone) {
+            open(store)
+            return
+        }
+        phase = Phase.LOCKED
+        lifecycleScope.launch {
+            val settings = app.graph.settings.settings.first()
+            val globalPin = settings.lockPin
+            val needPin = globalPin != null && !intent.getBooleanExtra(EXTRA_APP_PIN_UNLOCKED, false)
+            val needAppLock = store.isLocked(pkg, user)
+            when {
+                needPin -> {
+                    pinStored = globalPin
+                    phase = Phase.PIN
+                }
+                needAppLock -> {
+                    phase = Phase.LOCKED
+                    unlockAppLock(globalPin, pinVerified = false) {
+                        authDone = true
+                        open(store)
+                    }
+                }
+                else -> {
+                    authDone = true
+                    open(store)
+                }
+            }
+        }
     }
 
     private fun stateFile() = SpaceLog.root()?.let { File(File(it, "state"), "${user}_$pkg.launch") }
@@ -139,7 +176,7 @@ class SpaceLaunchActivity : AppCompatActivity() {
                     "activity_resumed" -> { finish(); overridePendingTransition(0, 0); return@launch }
                     "failed" -> { fail(st.second); return@launch }
                     "crashed" -> {
-                        val parts = st.second.split('|')
+                        val parts = st.second.split('|', limit = 2)
                         crashFile = parts.getOrNull(1)
                         fail(parts[0]); return@launch
                     }
@@ -180,8 +217,40 @@ class SpaceLaunchActivity : AppCompatActivity() {
     }
 
     @Composable
-    private fun Splash(label: String, icon: Bitmap?, spaceName: String?) {
+    private fun Splash(label: String, icon: Bitmap?, spaceName: String?, store: SpaceStore) {
         val c = MaterialTheme.colorScheme
+        if (phase == Phase.PIN && pinStored != null) {
+            val stored = pinStored!!
+            val wrong = stringResource(R.string.lock_wrong_pin)
+            Box(Modifier.fillMaxSize().background(c.background).padding(24.dp), contentAlignment = Alignment.Center) {
+                PinPad(
+                    title = stringResource(R.string.lock_enter_pin),
+                    subtitle = label,
+                    length = 4,
+                    error = pinError,
+                    onSubmit = { pin ->
+                        if (PinHash.verify(pin, stored)) {
+                            pinError = null
+                            if (store.isLocked(pkg, user)) {
+                                phase = Phase.LOCKED
+                                unlockAppLock(stored, pinVerified = true) {
+                                    authDone = true
+                                    open(store)
+                                }
+                            } else {
+                                authDone = true
+                                open(store)
+                            }
+                            true
+                        } else {
+                            pinError = wrong
+                            false
+                        }
+                    },
+                )
+            }
+            return
+        }
         val pulse = rememberInfiniteTransition(label = "pulse")
         val s by pulse.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
         Box(Modifier.fillMaxSize().background(c.background).padding(32.dp), contentAlignment = Alignment.Center) {
@@ -201,7 +270,7 @@ class SpaceLaunchActivity : AppCompatActivity() {
                 AnimatedContent(phase, label = "phase") { ph ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         when (ph) {
-                            Phase.LOCKED -> Text(stringResource(R.string.space_lock_title), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                            Phase.PIN, Phase.LOCKED -> Text(stringResource(R.string.space_lock_title), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                             Phase.STARTING, Phase.SLOW -> {
                                 LinearProgressIndicator(Modifier.width(180.dp).clip(CircleShape))
                                 Spacer(Modifier.height(12.dp))
@@ -234,11 +303,22 @@ class SpaceLaunchActivity : AppCompatActivity() {
         }
     }
 
-    private fun unlockThen(onOk: () -> Unit) {
+    private fun unlockAppLock(fallbackPin: String?, pinVerified: Boolean, onOk: () -> Unit) {
         val auth = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         if (BiometricManager.from(this).canAuthenticate(auth) != BiometricManager.BIOMETRIC_SUCCESS) {
-            Toast.makeText(this, R.string.space_lock_no_screen_lock, Toast.LENGTH_LONG).show()
-            onOk(); return
+            // Never fail open: accept an already-verified global PIN, fall back to PIN when configured, otherwise refuse.
+            when {
+                pinVerified -> onOk()
+                fallbackPin != null -> {
+                    pinStored = fallbackPin
+                    phase = Phase.PIN
+                }
+                else -> {
+                    Toast.makeText(this, R.string.space_lock_no_screen_lock, Toast.LENGTH_LONG).show()
+                    finish()
+                }
+            }
+            return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onOk() }

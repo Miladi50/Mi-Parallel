@@ -189,8 +189,10 @@ fun LogsScreen(target: LogsTarget) {
     }
     LaunchedEffect(target) {
         val f = target.file ?: return@LaunchedEffect
-        val file = File(File(LogStore.root(context), "crashes"), f)
-        if (file.isFile) openCrash = file
+        if (f.isBlank() || f.contains('/') || f.contains('\\') || f.contains("..") || f.contains('\u0000')) return@LaunchedEffect
+        val base = runCatching { File(LogStore.root(context), "crashes").canonicalFile }.getOrNull() ?: return@LaunchedEffect
+        val file = runCatching { File(base, f).canonicalFile }.getOrNull() ?: return@LaunchedEffect
+        if (file.path.startsWith(base.path + File.separator) && file.isFile) openCrash = file
     }
 
     val d = data
