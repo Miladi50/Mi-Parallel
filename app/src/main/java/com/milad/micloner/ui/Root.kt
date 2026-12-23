@@ -48,14 +48,13 @@ import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
 import com.milad.micloner.core.AppGraph
 import com.milad.micloner.core.Notifications
-import com.milad.micloner.core.PinHash
 import com.milad.micloner.data.AppSettings
-import com.milad.micloner.ui.components.PinPad
 import com.milad.micloner.ui.logs.LogsScreen
 import com.milad.micloner.ui.settings.SettingsScreen
 import com.milad.micloner.ui.space.AddProgressSheet
 import com.milad.micloner.ui.space.SpaceScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -189,15 +188,15 @@ private fun NavBar(current: Tab, modifier: Modifier, onSelect: (Tab) -> Unit) {
 /** Mi Parallel's own lock (Settings → App lock): the PIN before anything is shown. */
 @Composable
 private fun LockGate(stored: String, onOk: () -> Unit) {
-    var err by remember { mutableStateOf<String?>(null) }
-    val wrong = stringResource(R.string.lock_wrong_pin)
+    val graph = LocalGraph.current
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).navigationBarsPadding(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        PinPad(
+        com.milad.micloner.ui.components.VerifiedPinPad(
+            stored = stored,
             title = stringResource(R.string.lock_enter_pin),
             subtitle = stringResource(R.string.app_name),
             length = 4,
-            error = err,
-            onSubmit = { pin -> if (PinHash.verify(pin, stored)) { onOk(); true } else { err = wrong; false } },
+            onUpgrade = { newHash -> graph.scope.launch { graph.settings.setLockPin(newHash) } },
+            onVerified = onOk,
         )
     }
 }

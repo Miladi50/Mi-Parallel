@@ -206,7 +206,10 @@ private fun SecurityPage(settings: AppSettings) {
         text = {
             SetPinFlow(stringResource(R.string.lock_choose_pin), stringResource(R.string.lock_confirm_pin), stringResource(R.string.lock_mismatch)) { pin ->
                 pinDialog = false
-                scope.launch { graph.settings.setLockPin(PinHash.make(pin)) }
+                scope.launch {
+                    val hash = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PinHash.make(pin) }
+                    graph.settings.setLockPin(hash)
+                }
             }
         },
     )

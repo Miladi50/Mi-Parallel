@@ -59,9 +59,7 @@ import com.milad.micloner.MainActivity
 import com.milad.micloner.MiParallelApp
 import com.milad.micloner.R
 import com.milad.micloner.core.Notifications
-import com.milad.micloner.core.PinHash
 import com.milad.micloner.data.AppSettings
-import com.milad.micloner.ui.components.PinPad
 import com.milad.micloner.ui.theme.MiParallelTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -91,7 +89,6 @@ class SpaceLaunchActivity : AppCompatActivity() {
 
     private var phase by mutableStateOf(Phase.STARTING)
     private var pinStored by mutableStateOf<String?>(null)
-    private var pinError by mutableStateOf<String?>(null)
     private var stage by mutableStateOf("")
     private var error by mutableStateOf<String?>(null)
     private var crashFile by mutableStateOf<String?>(null)
@@ -221,30 +218,24 @@ class SpaceLaunchActivity : AppCompatActivity() {
         val c = MaterialTheme.colorScheme
         if (phase == Phase.PIN && pinStored != null) {
             val stored = pinStored!!
-            val wrong = stringResource(R.string.lock_wrong_pin)
+            val graph = (application as MiParallelApp).graph
             Box(Modifier.fillMaxSize().background(c.background).padding(24.dp), contentAlignment = Alignment.Center) {
-                PinPad(
+                com.milad.micloner.ui.components.VerifiedPinPad(
+                    stored = stored,
                     title = stringResource(R.string.lock_enter_pin),
                     subtitle = label,
                     length = 4,
-                    error = pinError,
-                    onSubmit = { pin ->
-                        if (PinHash.verify(pin, stored)) {
-                            pinError = null
-                            if (store.isLocked(pkg, user)) {
-                                phase = Phase.LOCKED
-                                unlockAppLock(stored, pinVerified = true) {
-                                    authDone = true
-                                    open(store)
-                                }
-                            } else {
+                    onUpgrade = { newHash -> graph.scope.launch { graph.settings.setLockPin(newHash) } },
+                    onVerified = {
+                        if (store.isLocked(pkg, user)) {
+                            phase = Phase.LOCKED
+                            unlockAppLock(stored, pinVerified = true) {
                                 authDone = true
                                 open(store)
                             }
-                            true
                         } else {
-                            pinError = wrong
-                            false
+                            authDone = true
+                            open(store)
                         }
                     },
                 )

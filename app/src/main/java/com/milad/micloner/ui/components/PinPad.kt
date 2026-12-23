@@ -32,14 +32,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import com.milad.micloner.R
+import com.milad.micloner.core.PinBackoff
+import com.milad.micloner.core.PinHash
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Numeric PIN pad with animated dots and a spring "shake" on a wrong entry.
@@ -52,6 +61,8 @@ fun PinPad(
     length: Int = 4,
     error: String? = null,
     resetKey: Any? = null,
+    enabled: Boolean = true,
+    shakeTrigger: Int = 0,
     onSubmit: (String) -> Boolean,
 ) {
     val c = MaterialTheme.colorScheme
@@ -59,14 +70,14 @@ fun PinPad(
     var wrong by remember { mutableIntStateOf(0) }
     val shake = remember { Animatable(0f) }
     val haptics = LocalHapticFeedback.current
-    LaunchedEffect(wrong) {
-        if (wrong > 0) {
+    LaunchedEffect(wrong, shakeTrigger) {
+        if (wrong > 0 || shakeTrigger > 0) {
             shake.snapTo(1f)
             shake.animateTo(0f, spring(dampingRatio = 0.2f, stiffness = 900f))
         }
     }
     fun press(d: String) {
-        if (pin.length >= length) return
+        if (!enabled || pin.length >= length) return
         pin += d
         if (pin.length == length) {
             val ok = onSubmit(pin)
@@ -105,13 +116,18 @@ fun PinPad(
                         row.forEach { k ->
                             when (k) {
                                 "" -> Spacer(Modifier.size(72.dp))
-                                "<" -> PadKey(onClick = { pin = pin.dropLast(1) }) {
-                                    Icon(painterResource(R.drawable.ms_backspace), null, tint = c.onSurfaceVariant)
+                                "<" -> PadKey(enabled = enabled, onClick = { pin = pin.dropLast(1) }) {
+                                    Icon(
+                                        painterResource(R.drawable.ms_backspace),
+                                        null,
+                                        tint = if (enabled) c.onSurfaceVariant else c.onSurfaceVariant.copy(alpha = 0.38f),
+                                    )
                                 }
-                                else -> PadKey(onClick = { press(k) }) {
+                                else -> PadKey(enabled = enabled, onClick = { press(k) }) {
                                     Text(
                                         String.format(java.util.Locale.getDefault(), "%d", k.toInt()),
-                                        style = MaterialTheme.typography.headlineSmall, color = c.onSurface,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = if (enabled) c.onSurface else c.onSurface.copy(alpha = 0.38f),
                                     )
                                 }
                             }
@@ -123,15 +139,92 @@ fun PinPad(
     }
 }
 
+/**
+ * Shared PIN verification pad with persisted cooldown backoff, off-main-thread PBKDF2
+ * verification, and transparent upgrade from legacy SHA-256 hashes on successful unlock.
+ */
 @Composable
-private fun PadKey(onClick: () -> Unit, content: @Composable () -> Unit) {
+fun VerifiedPinPad(
+    stored: String,
+    title: String,
+    subtitle: String? = null,
+    length: Int = 4,
+    onUpgrade: ((String) -> Unit)? = null,
+    onVerified: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val wrong = stringResource(R.string.lock_wrong_pin)
+    var waitSec by remember { mutableIntStateOf(PinBackoff.remainingSeconds(context)) }
+    var wrongShown by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
+    var shakeCount by remember { mutableIntStateOf(0) }
+
+    val coolingDown = waitSec > 0
+    LaunchedEffect(coolingDown) {
+        while (waitSec > 0) {
+            delay(500L)
+            waitSec = PinBackoff.remainingSeconds(context)
+        }
+    }
+
+    val error = when {
+        waitSec > 0 -> stringResource(R.string.lock_wait_seconds, waitSec)
+        wrongShown -> wrong
+        else -> null
+    }
+
+    PinPad(
+        title = title,
+        subtitle = subtitle,
+        length = length,
+        error = error,
+        enabled = !coolingDown && !verifying,
+        shakeTrigger = shakeCount,
+        onSubmit = { pin ->
+            if (verifying || PinBackoff.remainingSeconds(context) > 0) {
+                waitSec = PinBackoff.remainingSeconds(context)
+                return@PinPad false
+            }
+            verifying = true
+            scope.launch {
+                val (ok, upgraded) = withContext(Dispatchers.Default) {
+                    val matched = PinHash.verify(pin, stored)
+                    val newHash = if (matched && onUpgrade != null && PinHash.needsUpgrade(stored)) {
+                        runCatching { PinHash.make(pin) }.getOrNull()
+                    } else null
+                    matched to newHash
+                }
+                verifying = false
+                if (ok) {
+                    wrongShown = false
+                    waitSec = 0
+                    PinBackoff.reset(context)
+                    if (upgraded != null) onUpgrade?.invoke(upgraded)
+                    onVerified()
+                } else {
+                    wrongShown = true
+                    shakeCount++
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val cooldown = PinBackoff.recordFailure(context)
+                    if (cooldown > 0) waitSec = cooldown
+                }
+            }
+            true
+        },
+    )
+}
+
+@Composable
+private fun PadKey(enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "k")
+    val scale by animateFloatAsState(if (enabled && pressed) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "k")
     Box(
         Modifier.size(72.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(src, androidx.compose.material3.ripple(), onClick = onClick),
+            .clickable(src, androidx.compose.material3.ripple(), enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

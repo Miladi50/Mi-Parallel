@@ -1,3 +1,19 @@
+## Mi Parallel 1.12.2 · می پارالل ۱٫۱۲٫۲
+
+- **Per-space isolation:** `AntiDetectConfig` and `DeviceProfile` are now stored per space (`userId/pkg`) and cleaned up on app removal or space deletion.
+- **Google Play services reliability:** optional Google apps (`com.android.vending`, etc.) install best-effort instead of rolling back working Play services.
+- **Notifications, JobScheduler & ActivityManager:** isolated notification channels/groups per package + space, fixed notification ID collisions, synchronized `BJobManagerService` and `BNotificationManagerService`, guarded null `AppConfig` / `WeakReference` accesses, and stopped double-invoking failed `IActivityManager` calls.
+- **Stability & cleanup:** CRC32 stamp + error-safe caching in `SpaceUiConfig`, safer `CrashWatcher` executor/pruning, bounded `logcat` capture in `LogStore`, error + retry state in `DevicePickerSheet`, and 74 duplicate permissions removed from `bcore/src/main/AndroidManifest.xml` (plus `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`).
+
+---
+
+## Mi Parallel 1.12.1 · می پارالل ۱٫۱۲٫۱
+
+- **Security & lock hardening:** enforced global PIN + fail-closed per-app lock in `SpaceLaunchActivity` and `ShareIntoSpaceActivity`, blocked private host URI authorities in share forwarding, confined crash log viewer paths, and locked down internal proxy components (`android:exported="false"`).
+- **Stability:** fixed `ProxyPendingActivity$P49` process mapping, copy-paste Binder stubs (`IFingerprintManagerProxy`, `ISystemUpdateProxy`, `IWifiScannerProxy`), native `IO` / `UnixFileSystemHook` / `JniHook` UB and leaks, `AddQueue` / `SpaceStore` races, and `SelfUpdater` redirect validation and cleanup.
+
+---
+
 ## Mi Parallel 1.1.0 · می پارالل ۱٫۱٫۰
 
 Mi Parallel is now **only a parallel space** — smaller, simpler and much more reliable.

@@ -17,7 +17,7 @@ adb install -r -g "$APK" 2>&1 | tee -a "$S"
 adb shell am start -W -n "$HOST/com.milad.micloner.MainActivity" >/dev/null 2>&1; sleep 10
 log "status: $(call status)"
 T0="$(adb shell "date '+%Y-%m-%d %H:%M:%S'" | tr -d '\r')"
-log "Google services on in space 1: $(call gms --arg on)"
+log "Google services on in space 1: $(call gms --arg on --extra user:i:1)"
 log "space 1 list: $(call list --extra user:i:1)"
 sleep 120
 EV="$(call events --extra lines:i:800 | awk -v t0="$T0" 'substr($0,1,19) >= t0')"
