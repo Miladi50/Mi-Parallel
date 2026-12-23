@@ -1,3 +1,10 @@
+## Mi Parallel 1.16.0 · می پارالل ۱٫۱۶٫۰
+
+- **Personal data privacy (Engine Phase C):** added **Hide contacts & call log** and **Hide SMS & calendar** (returns empty cursors with real column schemas instead of crashing on revoked permissions).
+- **Sensor & telemetry privacy:** added **Block camera & microphone** (Java-level via `ISensorPrivacyManager` and `IAppOpsManager` `MODE_IGNORED` strictly for camera/mic ops) and **Normalize battery & memory info** (coarsened sticky battery intent & `ActivityManager.MemoryInfo` values).
+
+---
+
 ## Mi Parallel 1.15.0 · می پارالل ۱٫۱۵٫۰
 
 - **Privacy & stealth (Engine Phase B):** added **Unique Android ID per space** (opt-in so existing logins stay intact), **Incognito keyboard** (`IME_FLAG_NO_PERSONALIZED_LEARNING`), **Hide screenshot & recording alerts** (Android 14–15), **Hide VPN status** (`TRANSPORT_VPN` / `NET_CAPABILITY_NOT_VPN` in Java `NetworkCapabilities`), **Hide mock location flag** (`mock_location` + `Location.setMock(false)`), and **Block auto-start broadcasts**.

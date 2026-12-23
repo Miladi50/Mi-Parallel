@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Engine Phase C (v1.16.0) -->
+    <string name="eng_hide_contacts_title">مخفی‌کردن مخاطبین و تاریخچه تماس</string>
+    <string name="eng_hide_contacts_sub">به‌جای مخاطبین و تماس‌های واقعی، لیست خالی برمی‌گرداند تا برنامه کرش نکند.</string>
+    <string name="eng_hide_sms_cal_title">مخفی‌کردن پیامک و تقویم</string>
+    <string name="eng_hide_sms_cal_sub">به‌جای پیامک‌ها و رویدادهای واقعی تقویم، لیست خالی برمی‌گرداند.</string>
+    <string name="eng_block_cam_mic_title">مسدودکردن دوربین و میکروفون</string>
+    <string name="eng_block_cam_mic_sub">دوربین و میکروفون را از طریق AppOps و Sensor Privacy مسدود نشان می‌دهد (سطح جاوا؛ کد بومی ممکن است دورش بزند).</string>
+    <string name="eng_normalize_stats_title">نرمال‌سازی اطلاعات باتری و حافظه</string>
+    <string name="eng_normalize_stats_sub">درصد باتری و حجم رم را گرد می‌کند تا ردیابی و انگشت‌نگاری دستگاه سخت‌تر شود.</string>
+</resources>

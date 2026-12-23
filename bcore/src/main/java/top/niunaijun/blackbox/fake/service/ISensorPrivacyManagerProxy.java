@@ -80,8 +80,9 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
     public static class IsSensorPrivacyEnabled extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabled returning false");
-            return false;
+            boolean blocked = top.niunaijun.blackbox.core.env.SpaceUiConfig.isBlockCameraMic();
+            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabled returning " + blocked);
+            return blocked;
         }
     }
 
@@ -90,8 +91,9 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
     public static class IsSensorPrivacyEnabledForUser extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForUser returning false");
-            return false;
+            boolean blocked = top.niunaijun.blackbox.core.env.SpaceUiConfig.isBlockCameraMic();
+            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForUser returning " + blocked);
+            return blocked;
         }
     }
 
@@ -100,8 +102,9 @@ public class ISensorPrivacyManagerProxy extends BinderInvocationStub {
     public static class IsSensorPrivacyEnabledForProfile extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForProfile returning false");
-            return false;
+            boolean blocked = top.niunaijun.blackbox.core.env.SpaceUiConfig.isBlockCameraMic();
+            Slog.d(TAG, "SensorPrivacy: isSensorPrivacyEnabledForProfile returning " + blocked);
+            return blocked;
         }
     }
 

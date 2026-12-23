@@ -536,6 +536,10 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var incognitoKb by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_INCOGNITO_KEYBOARD, false)) }
     var forceDark by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_FORCE_DARK, false)) }
     var blockAutostart by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_AUTOSTART, false)) }
+    var hideContacts by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_CONTACTS, false)) }
+    var hideSmsCal by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_SMS_CALENDAR, false)) }
+    var blockCamMic by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_CAMERA_MIC, false)) }
+    var normalizeStats by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_NORMALIZE_STATS, false)) }
     var protectClipboard by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, false)) }
     var isolateApps by remember { mutableStateOf(store.engineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, false)) }
     var skipSplash by remember { mutableStateOf(prefs.getBoolean("skip_splash", false)) }
@@ -647,6 +651,10 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             SwitchLine(R.drawable.ms_key, stringResource(R.string.eng_incognito_kb_title), stringResource(R.string.eng_incognito_kb_sub), incognitoKb) { incognitoKb = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_INCOGNITO_KEYBOARD, it) }
             SwitchLine(R.drawable.ms_dark_mode, stringResource(R.string.eng_force_dark_title), stringResource(R.string.eng_force_dark_sub), forceDark) { forceDark = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_FORCE_DARK, it) }
             SwitchLine(R.drawable.ms_power_settings_new, stringResource(R.string.eng_block_autostart_title), stringResource(R.string.eng_block_autostart_sub), blockAutostart) { blockAutostart = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_AUTOSTART, it) }
+            SwitchLine(R.drawable.ms_visibility_off, stringResource(R.string.eng_hide_contacts_title), stringResource(R.string.eng_hide_contacts_sub), hideContacts) { hideContacts = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_CONTACTS, it) }
+            SwitchLine(R.drawable.ms_visibility_off, stringResource(R.string.eng_hide_sms_cal_title), stringResource(R.string.eng_hide_sms_cal_sub), hideSmsCal) { hideSmsCal = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_HIDE_SMS_CALENDAR, it) }
+            SwitchLine(R.drawable.ms_shield_lock, stringResource(R.string.eng_block_cam_mic_title), stringResource(R.string.eng_block_cam_mic_sub), blockCamMic) { blockCamMic = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_BLOCK_CAMERA_MIC, it) }
+            SwitchLine(R.drawable.ms_tune, stringResource(R.string.eng_normalize_stats_title), stringResource(R.string.eng_normalize_stats_sub), normalizeStats) { normalizeStats = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_NORMALIZE_STATS, it) }
             SwitchLine(R.drawable.ms_shield_lock, stringResource(R.string.eng_protect_clipboard_title), stringResource(R.string.eng_protect_clipboard_sub), protectClipboard) { protectClipboard = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_PROTECT_CLIPBOARD, it) }
             SwitchLine(R.drawable.ms_visibility_off, stringResource(R.string.eng_isolate_apps_title), stringResource(R.string.eng_isolate_apps_sub), isolateApps) { isolateApps = it; store.setEngineFlag(top.niunaijun.blackbox.core.env.SpaceUiConfig.FLAG_ISOLATE_SPACE_APPS, it) }
             SwitchLine(R.drawable.ms_play_arrow, stringResource(R.string.eng_skip_splash_title), stringResource(R.string.eng_skip_splash_sub), skipSplash) { skipSplash = it; prefs.edit().putBoolean("skip_splash", it).apply() }
