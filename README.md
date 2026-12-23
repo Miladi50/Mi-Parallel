@@ -4,7 +4,7 @@
 
 **Run a second (third, fourth…) copy of your Android apps side by side in a private parallel space — nothing extra is
 installed on your phone.**
-Kotlin + Jetpack Compose (Material 3 Expressive) · Persian & English · right-to-left · Vazirmatn. Version **1.12.2**.
+Kotlin + Jetpack Compose (Material 3 Expressive) · Persian & English · right-to-left · Vazirmatn. Version **1.12.3**.
 
 [⬇ Download the latest APK](https://github.com/Miladi50/Mi-Parallel/releases/latest) · [فارسی](#فارسی)
 
@@ -34,7 +34,7 @@ accounts, in as many spaces as you like.
 - No ads, no analytics. The only network use of Mi Parallel itself is the optional update check (GitHub releases).
 
 ### Install
-1. Download `MiParallel-v1.12.2.apk` from [Releases](https://github.com/Miladi50/Mi-Parallel/releases/latest).
+1. Download `MiParallel-v1.12.3.apk` from [Releases](https://github.com/Miladi50/Mi-Parallel/releases/latest).
 2. Open it and allow "Install unknown apps" when Android asks. Upgrades cleanly over previous releases.
 3. Open Mi Parallel → **+** → pick the apps you want twice → tap an app to open its second copy.
 4. Optional: in the space settings (⚙ on the Space screen) turn on *Google services* for apps that sign in with Google.
@@ -70,7 +70,7 @@ Parallel-space runtime adapted from [NewBlackbox](https://github.com/ALEX5402/Ne
 ## فارسی
 
 **نسخهٔ دوم (سوم، چهارم…) برنامه‌هایتان را کنار هم در یک فضای موازی خصوصی اجرا کنید؛ چیزی اضافه روی گوشی نصب نمی‌شود.**
-کاتلین و Jetpack Compose (Material 3 Expressive)، فارسی و انگلیسی، کاملاً راست‌به‌چپ، قلم وزیرمتن. نسخهٔ **۱٫۱۲٫۲**.
+کاتلین و Jetpack Compose (Material 3 Expressive)، فارسی و انگلیسی، کاملاً راست‌به‌چپ، قلم وزیرمتن. نسخهٔ **۱٫۱۲٫۳**.
 
 برنامه‌هایی که به می پارالل اضافه می‌کنید دوباره نصب نمی‌شوند: همان APK اصلی داخل می پارالل، با داده و حساب جدا، در هر تعداد فضایی که بخواهید اجرا می‌شود.
 
@@ -87,7 +87,7 @@ Parallel-space runtime adapted from [NewBlackbox](https://github.com/ALEX5402/Ne
 - بدون تبلیغ و بدون آمار؛ خود می پارالل فقط برای بررسی اختیاری به‌روزرسانی (انتشارهای گیتهاب) آنلاین می‌شود.
 
 ### نصب
-۱. `MiParallel-v1.12.2.apk` را از [انتشارها](https://github.com/Miladi50/Mi-Parallel/releases/latest) دانلود کنید.
+۱. `MiParallel-v1.12.3.apk` را از [انتشارها](https://github.com/Miladi50/Mi-Parallel/releases/latest) دانلود کنید.
 ۲. بازش کنید و «نصب برنامه‌های ناشناس» را اجازه دهید. روی نسخه‌های قبلی به‌درستی ارتقا پیدا می‌کند.
 ۳. می پارالل ← **+** ← برنامه‌ها را انتخاب کنید ← روی برنامه بزنید تا نسخهٔ دومش باز شود.
 ۴. اختیاری: در تنظیمات فضا «سرویس‌های گوگل» را برای برنامه‌هایی که با گوگل وارد می‌شوند روشن کنید.

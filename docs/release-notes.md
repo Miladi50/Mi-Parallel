@@ -1,3 +1,11 @@
+## Mi Parallel 1.12.3 · می پارالل ۱٫۱۲٫۳
+
+- **PIN hardening:** upgraded `PinHash` to `PBKDF2WithHmacSHA256` (30,000 iterations) with seamless backward compatibility and automatic upgrade for legacy SHA-256 PINs, persisted clock-safe cooldown backoff (`PinBackoff`), and off-main-thread verification/hashing in `VerifiedPinPad` and `SettingsScreen`.
+- **Space deletion stability:** fixed `ConcurrentModificationException` and lock-order deadlock risk in `BPackageManagerService.deleteUser()`.
+- **CI & docs:** fixed `play-info.sh` to pass `--extra user:i:1` when installing GMS in space 1, and refreshed `README.md` and `docs/release-notes.md`.
+
+---
+
 ## Mi Parallel 1.12.2 · می پارالل ۱٫۱۲٫۲
 
 - **Per-space isolation:** `AntiDetectConfig` and `DeviceProfile` are now stored per space (`userId/pkg`) and cleaned up on app removal or space deletion.
