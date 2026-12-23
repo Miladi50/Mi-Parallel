@@ -179,26 +179,83 @@ private fun AppearancePage(settings: AppSettings) {
     ResetAppearanceRow()
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SecurityPage(settings: AppSettings) {
     val graph = LocalGraph.current
     val scope = rememberCoroutineScope()
     val c = MaterialTheme.colorScheme
     var pinDialog by remember { mutableStateOf(false) }
+    // null | "change" | "remove"
+    var confirmAction by remember { mutableStateOf<String?>(null) }
     SectionCard(stringResource(R.string.lock_section), icon = R.drawable.ms_lock) {
         Text(stringResource(R.string.lock_settings_desc), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { pinDialog = true }, shape = CircleShape) {
+            FilledTonalButton(onClick = {
+                if (settings.lockPin != null) confirmAction = "change" else pinDialog = true
+            }, shape = CircleShape) {
                 Icon(painterResource(R.drawable.ms_key), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text(stringResource(if (settings.lockPin == null) R.string.lock_set_pin else R.string.lock_change_pin))
             }
-            if (settings.lockPin != null) TextButton(onClick = { scope.launch { graph.settings.setLockPin(null) } }) { Text(stringResource(R.string.lock_remove_pin)) }
+            if (settings.lockPin != null) TextButton(onClick = { confirmAction = "remove" }) {
+                Text(stringResource(R.string.lock_remove_pin))
+            }
+        }
+    }
+    if (settings.lockPin != null) {
+        SectionCard(stringResource(R.string.lock_auto_title), icon = R.drawable.ms_lock) {
+            Text(stringResource(R.string.lock_auto_desc), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(10.dp))
+            val opts = listOf(
+                0 to R.string.lock_auto_off,
+                -1 to R.string.lock_auto_now,
+                60 to R.string.lock_auto_1m,
+                300 to R.string.lock_auto_5m,
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                opts.forEach { (sec, labelRes) ->
+                    androidx.compose.material3.FilterChip(
+                        selected = settings.autoLockSec == sec,
+                        onClick = { scope.launch { graph.settings.setAutoLockSec(sec) } },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
         }
     }
     SectionCard(stringResource(R.string.set_app_lock_space), icon = R.drawable.ms_shield_lock) {
         Text(stringResource(R.string.set_app_lock_space_desc), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
     }
+    val currentHash = settings.lockPin
+    val pendingAction = confirmAction
+    if (pendingAction != null && currentHash != null) AlertDialog(
+        onDismissRequest = { confirmAction = null },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { confirmAction = null }) { Text(stringResource(R.string.cancel)) } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                com.milad.micloner.ui.components.VerifiedPinPad(
+                    stored = currentHash,
+                    title = stringResource(R.string.lock_confirm_current),
+                    length = 4,
+                    onUpgrade = if (pendingAction == "remove") null else { newHash -> graph.scope.launch { graph.settings.setLockPin(newHash) } },
+                    onVerified = {
+                        val act = pendingAction
+                        confirmAction = null
+                        if (act == "remove") {
+                            scope.launch { graph.settings.setLockPin(null) }
+                        } else {
+                            pinDialog = true
+                        }
+                    },
+                )
+            }
+        },
+    )
     if (pinDialog) AlertDialog(
         onDismissRequest = { pinDialog = false },
         confirmButton = {},

@@ -748,7 +748,9 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             // 1.6: an app that lives on the phone is parsed with its split APKs when it has feature splits
             // (Chromium browsers from Play declare their launcher and activities in split_chrome.apk).
             boolean[] clustered = new boolean[1];
-            PackageParser.Package aPackage = option.isFlag(InstallOption.FLAG_SYSTEM)
+            boolean useCluster = option.isFlag(InstallOption.FLAG_SYSTEM)
+                    || ClusterParse.featureClusterDir(apkFile.getAbsolutePath()) != null;
+            PackageParser.Package aPackage = useCluster
                     ? ClusterParse.parse(apkFile.getAbsolutePath(), clustered)
                     : parserApk(apkFile.getAbsolutePath());
             if (aPackage == null) {

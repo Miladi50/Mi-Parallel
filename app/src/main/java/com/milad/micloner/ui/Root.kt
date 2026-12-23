@@ -84,6 +84,37 @@ fun MiParallelRoot(
     val graph = LocalGraph.current
     val store = (context.applicationContext as MiParallelApp).space
     var unlocked by rememberSaveable { mutableStateOf(false) }
+    var stoppedAt by rememberSaveable { mutableStateOf(0L) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val currentAutoLock by androidx.compose.runtime.rememberUpdatedState(settings.autoLockSec)
+    val currentPin by androidx.compose.runtime.rememberUpdatedState(settings.lockPin)
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    // Skip configuration changes (rotation) so rotating the phone doesn't trigger auto-lock.
+                    var ctx: android.content.Context? = context
+                    while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+                    val act = ctx as? android.app.Activity
+                    if (act?.isChangingConfigurations != true && unlocked && currentPin != null && currentAutoLock != 0) {
+                        stoppedAt = android.os.SystemClock.elapsedRealtime()
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    val t = stoppedAt
+                    if (t > 0L && currentPin != null && currentAutoLock != 0) {
+                        val elapsedMs = android.os.SystemClock.elapsedRealtime() - t
+                        val limitMs = if (currentAutoLock < 0) 0L else currentAutoLock * 1000L
+                        if (elapsedMs < 0L || elapsedMs >= limitMs) unlocked = false
+                    }
+                    stoppedAt = 0L
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val pin = settings.lockPin
     if (pin != null && !unlocked) {
         LockGate(pin) { unlocked = true }
@@ -110,16 +141,26 @@ fun MiParallelRoot(
         }
         onOpenConsumed()
     }
-    // "Open with Mi Parallel" on an APK: add it to the selected space (not installed on the phone)
+    // "Open with Mi Parallel" on an APK / XAPK / APKS / APKM: add it to the selected space
     LaunchedEffect(incomingApk) {
         val uri = incomingApk ?: return@LaunchedEffect
         onIncomingConsumed()
         if (store == null || !store.available) { Toast.makeText(context, R.string.space_unavailable_short, Toast.LENGTH_LONG).show(); return@LaunchedEffect }
-        val f = withContext(Dispatchers.IO) { copyApk(context, uri) }
-        if (f == null) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show(); return@LaunchedEffect }
-        tab = Tab.SPACE
-        withContext(Dispatchers.IO) { store.queue.enqueueApk(f, store.selectedSpace) }
-        progressOpen = true
+        when (val prep = withContext(Dispatchers.IO) { com.milad.micloner.space.SplitBundleInstaller.prepare(context, uri) }) {
+            is com.milad.micloner.space.SplitBundleInstaller.PrepareResult.Ready -> {
+                tab = Tab.SPACE
+                withContext(Dispatchers.IO) { store.queue.enqueueApk(prep.apk, store.selectedSpace) }
+                progressOpen = true
+            }
+            is com.milad.micloner.space.SplitBundleInstaller.PrepareResult.Error -> {
+                val res = when (prep.reasonKey) {
+                    "no_base" -> R.string.bundle_no_base
+                    "too_large" -> R.string.bundle_too_large
+                    else -> R.string.bundle_bad_zip
+                }
+                Toast.makeText(context, res, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     BackHandler(enabled = tab != Tab.SPACE) { tab = Tab.SPACE }

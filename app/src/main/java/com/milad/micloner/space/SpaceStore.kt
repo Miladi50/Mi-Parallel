@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,8 @@ data class SpaceApp(
     val locked: Boolean,
     val hidden: Boolean,
     val fakeLocation: Pair<Double, Double>?,
+    val ringColor: Int? = null,
+    val badge: String? = null,
 ) {
     val title: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
     val key: String get() = "$userId/$packageName"
@@ -64,8 +67,8 @@ sealed interface AddResult {
 
 /**
  * Mi Parallel's parallel-space state: spaces (virtual users) with their names and colours, the apps inside each space
- * and per-app settings (custom name, lock, hide from the grid, fake location). Runtime calls go to [BlackBoxCore];
- * Mi Parallel's own metadata lives in shared preferences ("space_meta").
+ * and per-app settings (custom name, lock, hide from the grid, fake location, icon/badge/ring). Runtime calls go to
+ * [BlackBoxCore]; Mi Parallel's own metadata lives in shared preferences ("space_meta").
  */
 const val LAYOUT_GRID = "grid"
 const val LAYOUT_CARDS = "cards"
@@ -81,9 +84,18 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     private val _apps = MutableStateFlow<Map<Int, List<SpaceApp>>?>(null)
     val apps: StateFlow<Map<Int, List<SpaceApp>>?> = _apps.asStateFlow()
 
+    /** "userId/pkg" → active notification count tracked by the engine. */
+    private val _notifCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val notifCounts: StateFlow<Map<String, Int>> = _notifCounts.asStateFlow()
+
+    /** Set of muted space userIds (mirrors SpaceUiConfig). */
+    private val _mutedSpaces = MutableStateFlow<Set<Int>>(emptySet())
+    val mutedSpaces: StateFlow<Set<Int>> = _mutedSpaces.asStateFlow()
+
     private val _busy = MutableStateFlow<String?>(null)
-    /** Label of a long space-wide task (Google services) for its progress card. */
+    /** Label of a long space-wide task (Google services, backup/restore) for its progress card. */
     val busy: StateFlow<String?> = _busy.asStateFlow()
+    fun setBusy(label: String?) { _busy.value = label }
 
     private val _spaceReset = MutableStateFlow<SpaceResetState?>(null)
     /** 1.10: non-null while (and right after) a whole space is being reset to factory. */
@@ -161,6 +173,8 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
             }
             // 1.12: the engine shows space names in notifications and on the launch splash
             runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceNames(_spaces.value.filter { it.name.isNotBlank() }.associate { it.id to it.name }) }
+            _mutedSpaces.value = users.filter { runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpaceMuted(it) }.getOrDefault(false) }.toSet()
+            refreshNotifCountsLocked()
             val pm = context.packageManager
             val result = HashMap<Int, List<SpaceApp>>()
             for (id in users) {
@@ -173,20 +187,49 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         }
     }
 
+    private fun refreshNotifCountsLocked() {
+        val raw = runCatching { top.niunaijun.blackbox.fake.frameworks.BNotificationManager.get().activeNotificationCounts }.getOrNull().orEmpty()
+        val map = HashMap<String, Int>()
+        for (line in raw) {
+            val eq = line.lastIndexOf('=')
+            if (eq <= 0 || eq >= line.length - 1) continue
+            val count = line.substring(eq + 1).toIntOrNull() ?: continue
+            if (count > 0) map[line.substring(0, eq)] = count
+        }
+        _notifCounts.value = map
+    }
+
+    fun refreshNotifCountsAsync() {
+        if (!available) return
+        scope.launch(Dispatchers.IO) { refreshNotifCountsLocked() }
+    }
+
+    fun customIconFile(userId: Int, pkg: String): File {
+        val safePkg = pkg.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(File(context.filesDir, "space_icons"), "${userId}_$safePkg.png")
+    }
+
     private fun toApp(ai: ApplicationInfo, userId: Int, pm: android.content.pm.PackageManager): SpaceApp {
         val m = appMeta(userId, ai.packageName)
         // label / icon: from the copy the runtime keeps, else from the phone's installed app of the same package
         val label = runCatching { BlackBoxCore.getPackageManager().getApplicationLabel(ai).toString() }.getOrNull()
             ?: runCatching { pm.getApplicationLabel(pm.getApplicationInfo(ai.packageName, 0)).toString() }.getOrNull()
             ?: ai.packageName
-        val icon = runCatching { BlackBoxCore.getPackageManager().getApplicationIcon(ai) }.getOrNull()
-            ?: runCatching { pm.getApplicationIcon(ai.packageName) }.getOrNull()
+        val customIcon = customIconFile(userId, ai.packageName).takeIf { it.isFile }?.let { f ->
+            decodeBoundedBitmap(maxPx = 256) { f.inputStream() }
+        }
+        val icon = if (customIcon != null) customIcon else (
+            runCatching { BlackBoxCore.getPackageManager().getApplicationIcon(ai) }.getOrNull()
+                ?: runCatching { pm.getApplicationIcon(ai.packageName) }.getOrNull()
+        )?.let { toBitmap(it, 144) }
         val version = runCatching { BlackBoxCore.getBPackageManager().getPackageInfo(ai.packageName, 0, userId)?.versionName }.getOrNull()
         val loc = if (m.has("lat") && m.has("lng")) m.optDouble("lat") to m.optDouble("lng") else null
+        val ringColor = if (m.has("ring_color")) m.optInt("ring_color") else null
+        val badge = trimBadge(m.optString("badge", ""))
         return SpaceApp(
             packageName = ai.packageName, userId = userId, label = label, customLabel = m.optString("label", "").ifBlank { null },
-            icon = icon?.let { toBitmap(it, 144) }, versionName = version, locked = m.optBoolean("locked", false),
-            hidden = m.optBoolean("hidden", false), fakeLocation = loc,
+            icon = icon, versionName = version, locked = m.optBoolean("locked", false),
+            hidden = m.optBoolean("hidden", false), fakeLocation = loc, ringColor = ringColor, badge = badge,
         )
     }
 
@@ -219,6 +262,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
             clearAppEngineConfigs(id, pkg)
         }
         cached.forEach { removeShortcut(it) }
+        setSpaceMuted(id, false)
         if (id != 0) runCatching { core.deleteUser(id) }
         synchronized(metaLock) {
             val m = meta()
@@ -302,6 +346,89 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
         runCatching { top.niunaijun.blackbox.core.env.AntiDetectConfig.remove(pkg, userId) }
         runCatching { top.niunaijun.blackbox.core.env.DeviceProfile.remove(pkg, userId) }
         runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setMuted(pkg, userId, false) }
+        runCatching { customIconFile(userId, pkg).delete() }
+    }
+
+    fun isSpaceMuted(userId: Int): Boolean =
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.isSpaceMuted(userId) }.getOrDefault(false)
+
+    fun setSpaceMuted(userId: Int, muted: Boolean) {
+        runCatching { top.niunaijun.blackbox.core.env.SpaceUiConfig.setSpaceMuted(userId, muted) }
+        _mutedSpaces.value = if (muted) _mutedSpaces.value + userId else _mutedSpaces.value - userId
+    }
+
+    suspend fun setAppearance(app: SpaceApp, ringColor: Int?, badge: String?) = withContext(Dispatchers.IO) {
+        editApp(app.userId, app.packageName) {
+            if (ringColor == null) it.remove("ring_color") else it.put("ring_color", ringColor)
+            val b = trimBadge(badge)
+            if (b == null) it.remove("badge") else it.put("badge", b)
+        }
+        refresh()
+    }
+
+    suspend fun saveCustomIcon(app: SpaceApp, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
+        val ok = runCatching {
+            val raw = decodeBoundedBitmap(maxPx = 256) { context.contentResolver.openInputStream(uri) }
+                ?: return@runCatching false
+            var sq: Bitmap? = null
+            var scaled: Bitmap? = null
+            try {
+                // Center-crop to square and scale to 192x192 PNG
+                val side = minOf(raw.width, raw.height).coerceAtLeast(1)
+                val x = (raw.width - side) / 2
+                val y = (raw.height - side) / 2
+                sq = Bitmap.createBitmap(raw, x, y, side, side)
+                scaled = Bitmap.createScaledBitmap(sq, 192, 192, true)
+                val out = customIconFile(app.userId, app.packageName)
+                out.parentFile?.mkdirs()
+                out.outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                true
+            } finally {
+                if (scaled != null && scaled !== sq && scaled !== raw) scaled.recycle()
+                if (sq != null && sq !== raw) sq.recycle()
+                raw.recycle()
+            }
+        }.getOrDefault(false)
+        if (ok) refresh()
+        ok
+    }
+
+    suspend fun clearCustomIcon(app: SpaceApp) = withContext(Dispatchers.IO) {
+        runCatching { customIconFile(app.userId, app.packageName).delete() }
+        refresh()
+    }
+
+    fun restoreAppMeta(
+        userId: Int,
+        pkg: String,
+        customLabel: String?,
+        locked: Boolean,
+        hidden: Boolean,
+        ringColor: Int?,
+        badge: String?,
+        fakeLocation: Pair<Double, Double>?,
+    ) {
+        editApp(userId, pkg) {
+            if (customLabel.isNullOrBlank()) it.remove("label") else it.put("label", customLabel)
+            it.put("locked", locked)
+            it.put("hidden", hidden)
+            if (ringColor == null) it.remove("ring_color") else it.put("ring_color", ringColor)
+            val b = trimBadge(badge)
+            if (b == null) it.remove("badge") else it.put("badge", b)
+            if (fakeLocation == null) {
+                it.remove("lat"); it.remove("lng")
+            } else {
+                it.put("lat", fakeLocation.first); it.put("lng", fakeLocation.second)
+            }
+        }
+        runCatching {
+            val lm = BLocationManager.get()
+            if (fakeLocation == null) lm.setPattern(userId, pkg, BLocationManager.CLOSE_MODE)
+            else {
+                lm.setLocation(userId, pkg, BLocation(fakeLocation.first, fakeLocation.second))
+                lm.setPattern(userId, pkg, BLocationManager.OWN_MODE)
+            }
+        }
     }
 
     suspend fun remove(app: SpaceApp) = withContext(Dispatchers.IO) {
@@ -567,14 +694,56 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     fun pinShortcut(app: SpaceApp, spaceName: String?): Boolean {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         val label = if (spaceName.isNullOrBlank()) app.title else "${app.title} · $spaceName"
-        val icon = app.icon?.let { IconCompat.createWithAdaptiveBitmap(padForAdaptive(it)) }
-            ?: IconCompat.createWithResource(context, com.milad.micloner.R.mipmap.ic_launcher)
+        val icon = app.icon?.let { bmp ->
+            val decorated = decorateShortcutIcon(bmp, app)
+            IconCompat.createWithAdaptiveBitmap(padForAdaptive(decorated))
+        } ?: IconCompat.createWithResource(context, com.milad.micloner.R.mipmap.ic_launcher)
         val info = ShortcutInfoCompat.Builder(context, shortcutId(app))
             .setShortLabel(label.take(24)).setLongLabel(label)
             .setIcon(icon)
             .setIntent(launchIntent(app.packageName, app.userId))
             .build()
         return runCatching { ShortcutManagerCompat.requestPinShortcut(context, info, null) }.getOrDefault(false)
+    }
+
+    private fun decorateShortcutIcon(src: Bitmap, app: SpaceApp): Bitmap {
+        val ringIdx = app.ringColor
+        val badgeText = app.badge?.takeIf { it.isNotBlank() }
+        if (ringIdx == null && badgeText == null) return src
+        val spaceColorIdx = _spaces.value.firstOrNull { it.id == app.userId }?.color ?: app.userId
+        val ringArgb = ringIdx?.let { com.milad.micloner.ui.space.spaceColor(it).toArgb() }
+        val badgeBg = ringArgb ?: com.milad.micloner.ui.space.spaceColor(spaceColorIdx).toArgb()
+        val size = src.width.coerceAtLeast(144)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val scaled = if (src.width != size || src.height != size) Bitmap.createScaledBitmap(src, size, size, true) else src
+        val inset = if (ringArgb != null) size * 0.06f else 0f
+        canvas.drawBitmap(scaled, null, android.graphics.RectF(inset, inset, size - inset, size - inset), paint)
+        if (scaled !== src) scaled.recycle()
+        if (ringArgb != null) {
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = size * 0.06f
+            paint.color = ringArgb
+            val r = size * 0.2f
+            canvas.drawRoundRect(inset, inset, size - inset, size - inset, r, r, paint)
+        }
+        if (badgeText != null) {
+            val br = size * 0.22f
+            val cx = size - br - size * 0.02f
+            val cy = size - br - size * 0.02f
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.color = android.graphics.Color.WHITE
+            canvas.drawCircle(cx, cy, br * 1.12f, paint)
+            paint.color = badgeBg
+            canvas.drawCircle(cx, cy, br, paint)
+            paint.color = android.graphics.Color.WHITE
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            paint.textSize = br * 1.0f
+            val fm = paint.fontMetrics
+            canvas.drawText(badgeText, cx, cy - (fm.ascent + fm.descent) / 2f, paint)
+        }
+        return out
     }
 
     private fun removeShortcut(app: SpaceApp) {
@@ -587,6 +756,27 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
 
     companion object {
         const val SPACE_COLORS = 6
+
+        /** Trims a badge string to at most 3 Unicode code points (never splits emoji surrogate pairs). */
+        fun trimBadge(raw: String?): String? {
+            val s = raw?.trim().orEmpty()
+            if (s.isEmpty()) return null
+            val end = s.offsetByCodePoints(0, minOf(3, s.codePointCount(0, s.length)))
+            return s.substring(0, end).takeIf { it.isNotBlank() }
+        }
+
+        /** Safely decodes a bitmap bounded by [maxPx] using inJustDecodeBounds + inSampleSize to prevent OOM. */
+        fun decodeBoundedBitmap(maxPx: Int, openStream: () -> java.io.InputStream?): Bitmap? = runCatching {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openStream()?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) } ?: return@runCatching null
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0 || w > 12_000 || h > 12_000) return@runCatching null
+            var sample = 1
+            while (w / (sample * 2) >= maxPx && h / (sample * 2) >= maxPx) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            openStream()?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+        }.getOrNull()
 
         fun toBitmap(d: Drawable, px: Int): Bitmap {
             if (d is BitmapDrawable && d.bitmap != null && d.bitmap.width <= px * 2) return d.bitmap

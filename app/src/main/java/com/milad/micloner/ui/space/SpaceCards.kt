@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.milad.micloner.R
@@ -85,6 +87,8 @@ fun SpaceCard(
     onRename: () -> Unit,
     onOpenGrid: () -> Unit,
     modifier: Modifier = Modifier,
+    muted: Boolean = false,
+    notifCounts: Map<String, Int> = emptyMap(),
 ) {
     val c = MaterialTheme.colorScheme
     val ex = LocalMiExtras.current
@@ -121,8 +125,11 @@ fun SpaceCard(
                     Column(Modifier.weight(1f)) {
                         Text(spaceTitle(space), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(pluralStringResource(R.plurals.space_app_count, apps.size, apps.size),
-                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1)
+                        val countText = pluralStringResource(R.plurals.space_app_count, apps.size, apps.size)
+                        Text(
+                            if (muted) "$countText · ${stringResource(R.string.nf_space_muted_chip)}" else countText,
+                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1,
+                        )
                     }
                     if (available) {
                         FilledTonalButton(onClick = onAdd, shape = CircleShape,
@@ -172,8 +179,14 @@ fun SpaceCard(
                                     row.forEach { cell ->
                                         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                                             when (cell) {
-                                                is SpaceApp -> CardAppCell(cell, accent, launching[LaunchTracker.key(cell.packageName, cell.userId)],
-                                                    onClick = { onLaunch(cell) }, onLongClick = { onOptions(cell) })
+                                                is SpaceApp -> CardAppCell(
+                                                    cell,
+                                                    cell.ringColor?.let { spaceColor(it) } ?: accent,
+                                                    launching[LaunchTracker.key(cell.packageName, cell.userId)],
+                                                    notifCount = notifCounts[cell.key] ?: 0,
+                                                    onClick = { onLaunch(cell) },
+                                                    onLongClick = { onOptions(cell) },
+                                                )
                                                 is MoreCell -> MoreAppsCell(cell.count, accent) { expanded = true }
                                             }
                                         }
@@ -198,7 +211,14 @@ private data class MoreCell(val count: Int)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CardAppCell(app: SpaceApp, accent: Color, l: com.milad.micloner.space.LaunchUi?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun CardAppCell(
+    app: SpaceApp,
+    accent: Color,
+    l: com.milad.micloner.space.LaunchUi?,
+    notifCount: Int = 0,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val (rs, rp) = when {
         l != null && l.failed -> RingState.FAILED to 1f
@@ -212,12 +232,33 @@ private fun CardAppCell(app: SpaceApp, accent: Color, l: com.milad.micloner.spac
             .graphicsLayer { alpha = if (app.hidden) 0.5f else 1f },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RingedIcon(app.icon, rs, rp, box = 52.dp, iconSize = 46.dp, badge = if (app.locked) ({
-            Box(
-                Modifier.size(18.dp).clip(CircleShape).background(c.surface).padding(2.dp).clip(CircleShape).background(accent),
-                contentAlignment = Alignment.Center,
-            ) { Icon(painterResource(R.drawable.ms_lock), null, tint = Color.White, modifier = Modifier.size(10.dp)) }
-        }) else null)
+        val customBadge = app.badge?.takeIf { it.isNotBlank() }
+        Box(contentAlignment = Alignment.Center) {
+            RingedIcon(app.icon, rs, rp, box = 52.dp, iconSize = 46.dp, badge = if (app.locked || customBadge != null) ({
+                Box(
+                    Modifier.height(18.dp).defaultMinSize(minWidth = 18.dp).clip(CircleShape)
+                        .background(c.surface).padding(2.dp).clip(CircleShape).background(accent)
+                        .padding(horizontal = if (customBadge != null) 3.dp else 0.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (customBadge != null) {
+                        Text(customBadge, color = Color.White, fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    } else {
+                        Icon(painterResource(R.drawable.ms_lock), null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    }
+                }
+            }) else null)
+            if (notifCount > 0) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).height(16.dp).defaultMinSize(minWidth = 16.dp).clip(CircleShape)
+                        .background(c.surface).padding(1.5.dp).clip(CircleShape).background(c.error)
+                        .padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (notifCount > 9) "9+" else "$notifCount", color = c.onError, fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Text(app.title, style = MaterialTheme.typography.labelSmall, color = c.onSurface, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 2.dp))

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -121,13 +122,20 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
         // Run on the durable app scope, never the sheet's composition scope: dismissing the sheet
         // cancels rememberCoroutineScope(), which would silently drop the copy + enqueue.
         graph.scope.launch {
-            val f = withContext(Dispatchers.IO) { com.milad.micloner.ui.copyApk(context, uri) }
-            if (f == null) {
-                SpaceLog.e("install_failed", uri.toString(), space.id, "could not read picked APK", RuntimeException("copyApk returned null"))
-                withContext(Dispatchers.Main) { Toast.makeText(context, R.string.space_add_failed_generic, Toast.LENGTH_LONG).show() }
-                return@launch
+            when (val prep = withContext(Dispatchers.IO) { com.milad.micloner.space.SplitBundleInstaller.prepare(context, uri) }) {
+                is com.milad.micloner.space.SplitBundleInstaller.PrepareResult.Ready -> {
+                    store.queue.enqueueApk(prep.apk, space.id)
+                }
+                is com.milad.micloner.space.SplitBundleInstaller.PrepareResult.Error -> {
+                    SpaceLog.e("install_failed", uri.toString(), space.id, "bundle prepare failed: ${prep.reasonKey}", RuntimeException(prep.reasonKey))
+                    val msg = when (prep.reasonKey) {
+                        "no_base" -> R.string.bundle_no_base
+                        "too_large" -> R.string.bundle_too_large
+                        else -> R.string.bundle_bad_zip
+                    }
+                    withContext(Dispatchers.Main) { Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
+                }
             }
-            store.queue.enqueueApk(f, space.id)
         }
     }
 
@@ -148,8 +156,8 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
                 FilterChip(selected = showSystem, onClick = { showSystem = !showSystem }, label = { Text(stringResource(R.string.space_show_system)) })
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = false, onClick = {
-                    apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
-                }, label = { Text(stringResource(R.string.space_from_apk)) },
+                    apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                }, label = { Text(stringResource(R.string.space_from_apk_bundle)) },
                     leadingIcon = { Icon(painterResource(R.drawable.ms_upload_file), null, Modifier.size(18.dp)) })
             }
             Spacer(Modifier.height(4.dp))
@@ -216,12 +224,34 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     val space = spaces.firstOrNull { it.id == app.userId }
     val spaceName = space?.let { spaceTitle(it) }
     var rename by remember { mutableStateOf(false) }
+    var customize by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var antiDetect by remember(app.key) { mutableStateOf(store.isAntiDetect(app.packageName, app.userId)) }
     var deviceProfile by remember(app.key) { mutableStateOf(store.deviceProfile(app.packageName, app.userId)) }
     var profilePicker by remember { mutableStateOf(false) }
     var notifOn by remember(app.key) { mutableStateOf(store.notificationsOn(app)) }
+    val appBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val appCtx = context.applicationContext
+        store.launchDetached {
+            store.setBusy(appCtx.getString(R.string.bk_working_export))
+            val res = try {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        com.milad.micloner.space.SpaceBackup.export(appCtx, store, app.userId, app.packageName, uri)
+                    }
+                }
+            } finally {
+                store.setBusy(null)
+            }
+            res.onSuccess {
+                Toast.makeText(appCtx, appCtx.getString(R.string.bk_export_done, it.appCount, fmtBytes(it.bytesWritten)), Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(appCtx, appCtx.getString(R.string.bk_export_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // 1.11: storage used by the app in this space (computed off the main thread when the sheet opens)
     var storage by remember(app.key) { mutableStateOf<com.milad.micloner.space.SpaceStore.AppStorage?>(null) }
     var storageDialog by remember { mutableStateOf(false) }
@@ -255,6 +285,7 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
             }
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = c.outlineVariant.copy(alpha = 0.5f))
+            OptionRow(R.drawable.ms_layers, stringResource(R.string.custom_title), stringResource(R.string.custom_sub)) { customize = true }
             OptionRow(if (app.hidden) R.drawable.ms_visibility else R.drawable.ms_visibility_off, stringResource(if (app.hidden) R.string.space_unhide else R.string.space_hide), stringResource(R.string.space_hide_sub)) {
                 store.launchDetached { store.setHidden(app, !app.hidden) }; onDismiss()
             }
@@ -281,6 +312,9 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
                 app.fakeLocation?.let { "%.5f, %.5f".format(java.util.Locale.US, it.first, it.second) } ?: stringResource(R.string.space_fake_location_off)) { location = true }
             OptionRow(R.drawable.ms_folder_open, stringResource(R.string.st_title),
                 storage?.let { stringResource(R.string.st_summary, fmtBytes(it.total), fmtBytes(it.cache)) } ?: stringResource(R.string.st_measuring)) { storageDialog = true }
+            OptionRow(R.drawable.ms_upload_file, stringResource(R.string.bk_export_app), stringResource(R.string.bk_export_app_sub)) {
+                appBackupLauncher.launch(com.milad.micloner.space.SpaceBackup.defaultFileName(app.packageName))
+            }
             OptionRow(R.drawable.ms_power_settings_new, stringResource(R.string.space_stop), stringResource(R.string.space_stop_sub)) {
                 store.launchDetached { store.stop(app) }; Toast.makeText(context, R.string.space_stopped, Toast.LENGTH_SHORT).show(); onDismiss()
             }
@@ -295,6 +329,7 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
     if (rename) NameDialog(stringResource(R.string.space_rename), app.title, onDismiss = { rename = false }) { n ->
         rename = false; store.launchDetached { store.rename(app, n.takeIf { it != app.label }) }; onDismiss()
     }
+    if (customize) CustomizeAppDialog(store = store, app = app, spaceColorIdx = space?.color ?: app.userId, onDismiss = { customize = false })
     if (profilePicker) {
         DevicePickerSheet(
             current = deviceProfile,
@@ -491,6 +526,33 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var keepAlive by remember { mutableStateOf(prefs.getBoolean("keep_alive", true)) }
     var gms by remember { mutableStateOf(store.gmsInstalled(space.id)) }
     var notifLabel by remember { mutableStateOf(store.notificationLabel) }
+    var spaceMuted by remember(space.id) { mutableStateOf(store.isSpaceMuted(space.id)) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
+    val exportSpaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val appCtx = context.applicationContext
+        store.launchDetached {
+            store.setBusy(appCtx.getString(R.string.bk_working_export))
+            val res = try {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        com.milad.micloner.space.SpaceBackup.export(appCtx, store, space.id, null, uri)
+                    }
+                }
+            } finally {
+                store.setBusy(null)
+            }
+            res.onSuccess {
+                Toast.makeText(appCtx, appCtx.getString(R.string.bk_export_done, it.appCount, fmtBytes(it.bytesWritten)), Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(appCtx, appCtx.getString(R.string.bk_export_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val importSpaceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestoreUri = uri
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
@@ -514,14 +576,37 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             }
             Spacer(Modifier.height(10.dp))
             OptionRow(R.drawable.ms_edit, stringResource(R.string.space_rename_space), null) { rename = true }
+            SwitchLine(
+                R.drawable.ms_notifications,
+                stringResource(R.string.nf_space_mute_title),
+                stringResource(if (spaceMuted) R.string.nf_space_mute_on_sub else R.string.nf_space_mute_off_sub),
+                spaceMuted,
+            ) { on ->
+                spaceMuted = on
+                store.setSpaceMuted(space.id, on)
+            }
             if (store.gmsSupported) {
                 SwitchLine(R.drawable.ms_public, stringResource(R.string.space_gms), stringResource(R.string.space_gms_sub), gms) { on ->
+                    val appCtx = context.applicationContext
                     store.launchDetached {
                         val reason = if (on) store.installGms(space.id) else store.removeGms(space.id)
                         gms = store.gmsInstalled(space.id)
-                        if (reason != null) Toast.makeText(context.applicationContext, context.getString(R.string.space_gms_failed_reason, reason), Toast.LENGTH_LONG).show()
+                        if (reason != null) Toast.makeText(appCtx, appCtx.getString(R.string.space_gms_failed_reason, reason), Toast.LENGTH_LONG).show()
                     }
                 }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
+            Text(stringResource(R.string.bk_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+            val curSpaceName = spaceTitle(space)
+            OptionRow(R.drawable.ms_upload_file, stringResource(R.string.bk_export_space), stringResource(R.string.bk_export_space_sub)) {
+                if (store.apps.value?.get(space.id).isNullOrEmpty()) {
+                    Toast.makeText(context, R.string.bk_empty_space, Toast.LENGTH_SHORT).show()
+                } else {
+                    exportSpaceLauncher.launch(com.milad.micloner.space.SpaceBackup.defaultFileName(curSpaceName))
+                }
+            }
+            OptionRow(R.drawable.ms_folder_open, stringResource(R.string.bk_import_space), stringResource(R.string.bk_import_space_sub)) {
+                importSpaceLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
             Text(stringResource(R.string.space_engine_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
@@ -540,10 +625,11 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
             // 1.5: lock every app in this space behind the PIN in one go.
             OptionRow(R.drawable.ms_lock, stringResource(R.string.space_lock_all), stringResource(R.string.space_lock_all_sub)) {
+                val appCtx = context.applicationContext
                 store.launchDetached {
                     val apps = store.apps.value?.get(space.id).orEmpty()
                     val n = store.lockAll(apps)
-                    Toast.makeText(context.applicationContext, context.getString(R.string.space_lock_all_done, n), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(appCtx, appCtx.getString(R.string.space_lock_all_done, n), Toast.LENGTH_SHORT).show()
                 }
             }
             // 1.5: empty every app in this space in one go, without removing any of them.
@@ -555,6 +641,41 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             }
             OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
         }
+    }
+    pendingRestoreUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            icon = { Icon(painterResource(R.drawable.ms_folder_open), null) },
+            title = { Text(stringResource(R.string.bk_confirm_title, spaceTitle(space))) },
+            text = { Text(stringResource(R.string.bk_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestoreUri = null
+                    val appCtx = context.applicationContext
+                    store.launchDetached {
+                        store.setBusy(appCtx.getString(R.string.bk_working_import))
+                        val res = try {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    com.milad.micloner.space.SpaceBackup.import(appCtx, store, space.id, uri)
+                                }
+                            }
+                        } finally {
+                            store.setBusy(null)
+                        }
+                        res.onSuccess {
+                            val msg = if (it.skipped == 0) appCtx.getString(R.string.bk_import_done, it.restored)
+                            else appCtx.getString(R.string.bk_import_partial, it.restored, it.skipped)
+                            Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
+                        }.onFailure {
+                            Toast.makeText(appCtx, appCtx.getString(R.string.bk_import_failed, it.message ?: it.javaClass.simpleName), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    onDismiss()
+                }) { Text(stringResource(R.string.bk_restore_btn)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestoreUri = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
     if (confirmClearAll) {
         val apps = store.apps.collectAsState().value?.get(space.id).orEmpty()
@@ -752,4 +873,170 @@ private fun StorageLine(label: String, value: String?, bold: Boolean = false) {
             fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
         Text(value ?: "…", style = MaterialTheme.typography.bodyMedium, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal)
     }
+}
+
+@Composable
+private fun CustomizeAppDialog(
+    store: SpaceStore,
+    app: SpaceApp,
+    spaceColorIdx: Int,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    var ringIdx by remember(app.key) { mutableStateOf(app.ringColor) }
+    var badge by remember(app.key) { mutableStateOf(app.badge.orEmpty()) }
+    var hasCustomIcon by remember(app.key) { mutableStateOf(store.customIconFile(app.userId, app.packageName).isFile) }
+    var pendingIconUri by remember(app.key) { mutableStateOf<Uri?>(null) }
+    var pendingResetIcon by remember(app.key) { mutableStateOf(false) }
+    var previewBmp by remember(app.key) { mutableStateOf<android.graphics.Bitmap?>(app.icon) }
+
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pendingIconUri = uri
+        pendingResetIcon = false
+        hasCustomIcon = true
+    }
+
+    LaunchedEffect(pendingIconUri, pendingResetIcon) {
+        val uri = pendingIconUri
+        if (uri != null) {
+            val bmp = withContext(Dispatchers.IO) {
+                SpaceStore.decodeBoundedBitmap(maxPx = 192) { context.contentResolver.openInputStream(uri) }
+            }
+            if (bmp != null) {
+                previewBmp = bmp
+            } else {
+                pendingIconUri = null
+                hasCustomIcon = store.customIconFile(app.userId, app.packageName).isFile
+                Toast.makeText(context, R.string.custom_icon_failed, Toast.LENGTH_SHORT).show()
+            }
+        } else if (pendingResetIcon) {
+            previewBmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pm = context.packageManager
+                    val ai = pm.getApplicationInfo(app.packageName, 0)
+                    SpaceStore.toBitmap(pm.getApplicationIcon(ai), 144)
+                }.getOrNull()
+            }
+        } else {
+            previewBmp = app.icon
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.custom_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.custom_sub), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val previewRing = spaceColor(ringIdx ?: spaceColorIdx)
+                    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                        val bmp = previewBmp
+                        if (bmp != null) {
+                            Image(
+                                bmp.asImageBitmap(),
+                                null,
+                                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
+                                    .then(if (ringIdx != null) Modifier.padding(2.dp) else Modifier),
+                            )
+                        }
+                        val t = SpaceStore.trimBadge(badge)
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).height(20.dp)
+                                .defaultMinSize(minWidth = 20.dp)
+                                .clip(CircleShape)
+                                .background(c.surface).padding(2.dp).clip(CircleShape).background(previewRing)
+                                .padding(horizontal = if (t != null) 4.dp else 0.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (t != null) {
+                                Text(t, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                            } else {
+                                Icon(painterResource(R.drawable.ms_layers), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { iconPicker.launch(arrayOf("image/*")) },
+                            shape = CircleShape,
+                        ) { Text(stringResource(R.string.custom_icon_pick)) }
+                        if (hasCustomIcon) {
+                            TextButton(onClick = {
+                                pendingIconUri = null
+                                pendingResetIcon = true
+                                hasCustomIcon = false
+                            }) { Text(stringResource(R.string.custom_icon_reset)) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(stringResource(R.string.custom_ring_color), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = ringIdx == null,
+                            onClick = { ringIdx = null },
+                            label = { Text(stringResource(R.string.custom_ring_default)) },
+                        )
+                    }
+                    itemsIndexed(SpacePalette) { i, col ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(col).clickable { ringIdx = i },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (ringIdx == i) Icon(painterResource(R.drawable.ms_check), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = badge,
+                    onValueChange = { raw -> badge = SpaceStore.trimBadge(raw) ?: "" },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.custom_badge_label)) },
+                    placeholder = { Text(stringResource(R.string.custom_badge_hint)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    store.launchDetached {
+                        store.setAppearance(app, null, null)
+                        store.clearCustomIcon(app)
+                    }
+                    onDismiss()
+                }) { Text(stringResource(R.string.custom_reset_all)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val appCtx = context.applicationContext
+                val iconUri = pendingIconUri
+                val resetIcon = pendingResetIcon
+                val finalRing = ringIdx
+                val finalBadge = SpaceStore.trimBadge(badge)
+                store.launchDetached {
+                    if (iconUri != null) {
+                        val ok = store.saveCustomIcon(app, iconUri)
+                        if (!ok) Toast.makeText(appCtx, R.string.custom_icon_failed, Toast.LENGTH_SHORT).show()
+                    } else if (resetIcon) {
+                        store.clearCustomIcon(app)
+                    }
+                    store.setAppearance(app, finalRing, finalBadge)
+                }
+                onDismiss()
+            }) { Text(stringResource(R.string.custom_save)) }
+        },
+    )
 }

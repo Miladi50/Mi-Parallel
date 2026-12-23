@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase 4 / 1.13.0: Smarter PIN lock -->
+    <string name="lock_confirm_current">پین فعلی را وارد کنید</string>
+    <string name="lock_auto_title">قفل خودکار</string>
+    <string name="lock_auto_desc">بعد از خروج از برنامه، می پارالل دوباره قفل شود.</string>
+    <string name="lock_auto_off">خاموش</string>
+    <string name="lock_auto_now">بلافاصله</string>
+    <string name="lock_auto_1m">۱ دقیقه</string>
+    <string name="lock_auto_5m">۵ دقیقه</string>
+
+    <!-- Phase 4 / 1.13.0: Space mute & notification badges -->
+    <string name="nf_space_mute_title">بی‌صدا کردن این فضا</string>
+    <string name="nf_space_mute_on_sub">اعلان‌های همهٔ برنامه‌های این فضا بی‌صدا هستند.</string>
+    <string name="nf_space_mute_off_sub">برنامه‌های این فضا به‌طور عادی اعلان می‌دهند.</string>
+    <string name="nf_space_muted_chip">بی‌صدا</string>
+
+    <!-- Phase 4 / 1.13.0: Per-app icon, badge, and ring customization -->
+    <string name="custom_title">شخصی‌سازی آیکون</string>
+    <string name="custom_sub">ظاهر این نسخه را در فضا و صفحهٔ اصلی تغییر دهید.</string>
+    <string name="custom_ring_color">رنگ حلقه</string>
+    <string name="custom_ring_default">رنگ فضا</string>
+    <string name="custom_badge_label">نشان گوشه (ایموجی یا متن کوتاه)</string>
+    <string name="custom_badge_hint">حداکثر ۳ نویسه، مثلاً ۲، W یا 💼</string>
+    <string name="custom_icon_pick">انتخاب تصویر آیکون</string>
+    <string name="custom_icon_reset">استفاده از آیکون اصلی</string>
+    <string name="custom_icon_failed">بارگذاری این تصویر انجام نشد</string>
+    <string name="custom_save">ذخیره</string>
+    <string name="custom_reset_all">بازنشانی ظاهر</string>
+
+    <!-- Phase 4 / 1.13.0: Split APK bundles -->
+    <string name="space_from_apk_bundle">APK / XAPK</string>
+    <string name="bundle_extracting">در حال باز کردن بسته…</string>
+    <string name="bundle_no_base">فایل APK اصلی قابل نصب داخل این بسته پیدا نشد.</string>
+    <string name="bundle_bad_zip">این فایل یک بستهٔ APK معتبر نیست.</string>
+    <string name="bundle_too_large">حجم این بسته برای باز کردن ایمن بیش از حد زیاد است.</string>
+
+    <!-- Phase 4 / 1.13.0: Backup & Restore -->
+    <string name="bk_section">پشتیبان‌گیری و بازیابی</string>
+    <string name="bk_export_space">بکاپ از این فضا</string>
+    <string name="bk_export_space_sub">تنظیمات و داده‌های برنامه‌های این فضا را در یک فایل فشرده ذخیره می‌کند.</string>
+    <string name="bk_export_app">بکاپ از این برنامه</string>
+    <string name="bk_export_app_sub">داده‌ها و تنظیمات این برنامه در این فضا را ذخیره می‌کند.</string>
+    <string name="bk_import_space">بازیابی بکاپ</string>
+    <string name="bk_import_space_sub">تنظیمات و داده‌ها را برای برنامه‌های اضافه‌شده به این فضا برمی‌گرداند.</string>
+    <string name="bk_working_export">در حال ساخت بکاپ…</string>
+    <string name="bk_working_import">در حال بازیابی بکاپ…</string>
+    <string name="bk_export_done">بکاپ ذخیره شد (%1$d برنامه، %2$s)</string>
+    <string name="bk_export_failed">ساخت بکاپ انجام نشد: %1$s</string>
+    <string name="bk_import_done">%1$d برنامه بازیابی شد</string>
+    <string name="bk_import_partial">%1$d برنامه بازیابی شد؛ %2$d برنامه که هنوز در این فضا اضافه نشده‌اند رد شدند.</string>
+    <string name="bk_import_failed">بازیابی انجام نشد: %1$s</string>
+    <string name="bk_confirm_title">بکاپ در %1$s بازیابی شود؟</string>
+    <string name="bk_confirm_body">برنامه‌های در حال اجرای این فضا متوقف می‌شوند و داده‌های برنامه‌های مشابه با نسخهٔ بکاپ جایگزین می‌شوند.</string>
+    <string name="bk_restore_btn">بازیابی</string>
+    <string name="bk_empty_space">هنوز برنامه‌ای برای بکاپ در این فضا وجود ندارد.</string>
+</resources>

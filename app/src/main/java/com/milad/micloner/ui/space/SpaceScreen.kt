@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -164,6 +166,16 @@ fun SpaceScreen(
     val launching by store.launches.states.collectAsState()
     val spaceReset by store.spaceReset.collectAsState()
     val homeLayout by store.homeLayout.collectAsState()
+    val notifCounts by store.notifCounts.collectAsState()
+    val mutedSpaces by store.mutedSpaces.collectAsState()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) store.refreshNotifCountsAsync()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val cardsLayout = homeLayout == com.milad.micloner.space.LAYOUT_CARDS
     var renameTarget by remember { mutableStateOf<SpaceInfo?>(null) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -245,6 +257,8 @@ fun SpaceScreen(
                         val list = allApps?.get(s.id).orEmpty().filter { showHidden || !it.hidden }
                         SpaceCard(
                             space = s, number = index + 1, apps = list, launching = launching, available = store.available,
+                            muted = s.id in mutedSpaces,
+                            notifCounts = notifCounts,
                             onLaunch = { app ->
                                 val l = launching[com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)]
                                 if (l != null && l.failed) launchError = app else if (l == null) launchInSpace(context, store, app)
@@ -333,12 +347,13 @@ fun SpaceScreen(
                     }
                     SpaceTile(
                         app = app,
-                        ring = spaceColor(space.color),
+                        ring = spaceColor(app.ringColor ?: space.color),
                         ringState = rs,
                         ringProgress = rp,
                         modifier = Modifier.animateItem(),
                         selectable = selecting,
                         selected = app.key in selection,
+                        notifCount = notifCounts[app.key] ?: 0,
                         onClick = {
                             if (selecting) {
                                 selection = if (app.key in selection) selection - app.key else selection + app.key
@@ -614,7 +629,18 @@ private fun SpaceChips(spaces: List<SpaceInfo>, selected: Int, onSelect: (Int) -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProgress: Float, modifier: Modifier, selectable: Boolean = false, selected: Boolean = false, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun SpaceTile(
+    app: SpaceApp,
+    ring: Color,
+    ringState: RingState,
+    ringProgress: Float,
+    modifier: Modifier,
+    selectable: Boolean = false,
+    selected: Boolean = false,
+    notifCount: Int = 0,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val enter = remember { Animatable(0.8f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
@@ -633,23 +659,43 @@ private fun SpaceTile(app: SpaceApp, ring: Color, ringState: RingState, ringProg
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        RingedIcon(app.icon, ringState, ringProgress, badge = {
-            // in selection mode the badge becomes the tick, so the icon never grows a second marker
-            Box(
-                Modifier.offset(x = (-2).dp, y = (-2).dp).size(20.dp).clip(CircleShape)
-                    .background(c.surface).padding(2.dp).clip(CircleShape)
-                    .background(if (selectable && selected) c.primary else if (selectable) c.surfaceVariant else ring),
-                contentAlignment = Alignment.Center,
-            ) {
-                val glyph = when {
-                    selectable && selected -> R.drawable.ms_check
-                    selectable -> R.drawable.ms_checklist
-                    app.locked -> R.drawable.ms_lock
-                    else -> R.drawable.ms_layers
+        val customBadge = app.badge?.takeIf { it.isNotBlank() }
+        Box(contentAlignment = Alignment.Center) {
+            RingedIcon(app.icon, ringState, ringProgress, badge = {
+                // in selection mode the badge becomes the tick, so the icon never grows a second marker
+                Box(
+                    Modifier.offset(x = (-2).dp, y = (-2).dp)
+                        .height(20.dp)
+                        .defaultMinSize(minWidth = 20.dp)
+                        .clip(CircleShape)
+                        .background(c.surface).padding(2.dp).clip(CircleShape)
+                        .background(if (selectable && selected) c.primary else if (selectable) c.surfaceVariant else ring)
+                        .padding(horizontal = if (customBadge != null && !selectable) 4.dp else 0.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        selectable && selected -> Icon(painterResource(R.drawable.ms_check), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        selectable -> Icon(painterResource(R.drawable.ms_checklist), null, tint = c.onSurfaceVariant, modifier = Modifier.size(11.dp))
+                        customBadge != null -> Text(customBadge, color = Color.White, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        app.locked -> Icon(painterResource(R.drawable.ms_lock), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        else -> Icon(painterResource(R.drawable.ms_layers), null, tint = Color.White, modifier = Modifier.size(11.dp))
+                    }
                 }
-                Icon(painterResource(glyph), null, tint = if (selectable && !selected) c.onSurfaceVariant else Color.White, modifier = Modifier.size(11.dp))
+            })
+            if (notifCount > 0 && !selectable) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 2.dp)
+                        .height(18.dp)
+                        .defaultMinSize(minWidth = 18.dp)
+                        .clip(CircleShape)
+                        .background(c.surface).padding(1.5.dp).clip(CircleShape).background(c.error)
+                        .padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (notifCount > 9) "9+" else "$notifCount", color = c.onError, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
             }
-        })
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             app.title, style = MaterialTheme.typography.labelMedium, color = c.onSurface, maxLines = 2, minLines = 2,

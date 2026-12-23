@@ -1,3 +1,14 @@
+## Mi Parallel 1.13.0 · می پارالل ۱٫۱۳٫۰
+
+- **Smarter PIN lock:** requires confirming your current PIN before changing or removing it, plus configurable auto-lock after leaving the app (Off / Immediately / 1 minute / 5 minutes).
+- **Split APK bundles:** install `.apks`, `.xapk`, and `.apkm` multi-APK bundles directly into spaces with ABI filtering, zip-slip protection, size caps, and automatic temp cleanup.
+- **Backup & Restore:** export/import a space's (or single app's) settings, custom appearance, engine configs, and internal data via Storage Access Framework.
+- **Per-app customization:** choose a custom icon image, ring colour, and corner badge (emoji or short text) for each copy — reflected in the grid, cards, and home-screen shortcuts.
+- **Notification upgrades:** one-switch **Mute this space** and live notification count badges on app icons inside spaces.
+- **Repo polish:** added GitHub description and topics.
+
+---
+
 ## Mi Parallel 1.12.3 · می پارالل ۱٫۱۲٫۳
 
 - **PIN hardening:** upgraded `PinHash` to `PBKDF2WithHmacSHA256` (30,000 iterations) with seamless backward compatibility and automatic upgrade for legacy SHA-256 PINs, persisted clock-safe cooldown backoff (`PinBackoff`), and off-main-thread verification/hashing in `VerifiedPinPad` and `SettingsScreen`.
