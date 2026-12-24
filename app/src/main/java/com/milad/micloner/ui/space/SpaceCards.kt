@@ -89,6 +89,7 @@ fun SpaceCard(
     modifier: Modifier = Modifier,
     muted: Boolean = false,
     notifCounts: Map<String, Int> = emptyMap(),
+    onOpenGmsFolder: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val ex = LocalMiExtras.current
@@ -166,12 +167,18 @@ fun SpaceCard(
                 if (apps.isEmpty()) {
                     EmptySpaceStrip(accent, enabled = available, onAdd = onAdd)
                 } else {
+                    val gmsInFolder = remember(apps) { apps.filter { isGooglePackage(it.packageName) && !it.gmsUnfoldered } }
+                    val regularApps = remember(apps) { apps.filter { !isGooglePackage(it.packageName) || it.gmsUnfoldered } }
+                    val allEntries: List<Any> = remember(regularApps, gmsInFolder) {
+                        if (gmsInFolder.isNotEmpty()) regularApps + GmsFolderCell(gmsInFolder) else regularApps
+                    }
+                    val gmsNotifTotal = gmsInFolder.sumOf { notifCounts[it.key] ?: 0 }
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(end = 8.dp)) {
                         val cols = (maxWidth / 76.dp).toInt().coerceIn(3, 8)
                         val collapsedMax = cols * 2
-                        val showAll = expanded || apps.size <= collapsedMax
-                        val visible = if (showAll) apps else apps.take(collapsedMax - 1)
-                        val rest = apps.size - visible.size
+                        val showAll = expanded || allEntries.size <= collapsedMax
+                        val visible = if (showAll) allEntries else allEntries.take(collapsedMax - 1)
+                        val rest = allEntries.size - visible.size
                         val cells: List<Any> = visible + (if (rest > 0) listOf(MoreCell(rest)) else emptyList())
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             cells.chunked(cols).forEach { row ->
@@ -187,6 +194,12 @@ fun SpaceCard(
                                                     onClick = { onLaunch(cell) },
                                                     onLongClick = { onOptions(cell) },
                                                 )
+                                                is GmsFolderCell -> CardGoogleFolderCell(
+                                                    apps = cell.apps,
+                                                    accent = accent,
+                                                    notifCount = gmsNotifTotal,
+                                                    onClick = onOpenGmsFolder,
+                                                )
                                                 is MoreCell -> MoreAppsCell(cell.count, accent) { expanded = true }
                                             }
                                         }
@@ -196,7 +209,7 @@ fun SpaceCard(
                             }
                         }
                     }
-                    AnimatedVisibility(expanded && apps.size > 0, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                    AnimatedVisibility(expanded && allEntries.size > 0, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             androidx.compose.material3.TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.cards_show_less)) }
                         }
@@ -206,6 +219,8 @@ fun SpaceCard(
         }
     }
 }
+
+private data class GmsFolderCell(val apps: List<SpaceApp>)
 
 private data class MoreCell(val count: Int)
 

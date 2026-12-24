@@ -55,6 +55,7 @@ data class SpaceApp(
     val fakeLocation: Pair<Double, Double>?,
     val ringColor: Int? = null,
     val badge: String? = null,
+    val gmsUnfoldered: Boolean = false,
 ) {
     val title: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
     val key: String get() = "$userId/$packageName"
@@ -230,6 +231,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
             packageName = ai.packageName, userId = userId, label = label, customLabel = m.optString("label", "").ifBlank { null },
             icon = icon, versionName = version, locked = m.optBoolean("locked", false),
             hidden = m.optBoolean("hidden", false), fakeLocation = loc, ringColor = ringColor, badge = badge,
+            gmsUnfoldered = m.optBoolean("gms_unfoldered", false),
         )
     }
 
@@ -518,6 +520,7 @@ class SpaceStore(private val context: Context, private val scope: CoroutineScope
     suspend fun rename(app: SpaceApp, label: String?) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("label", label ?: "") }; refresh() }
     suspend fun setLocked(app: SpaceApp, locked: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("locked", locked) }; refresh() }
     suspend fun setHidden(app: SpaceApp, hidden: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("hidden", hidden) }; refresh() }
+    suspend fun setGmsUnfoldered(app: SpaceApp, out: Boolean) = withContext(Dispatchers.IO) { editApp(app.userId, app.packageName) { it.put("gms_unfoldered", out) }; refresh() }
 
     /** 1.12: per-app notifications on/off in a space (enforced in the app's own process; see GuestNotificationFixer). */
     fun notificationsOn(app: SpaceApp): Boolean =

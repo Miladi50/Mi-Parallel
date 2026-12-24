@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link rel="stylesheet" href="leaflet.css" />
+<style>
+  html, body, #map {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #E8ECF5;
+    overflow: hidden;
+    touch-action: none;
+    font-family: sans-serif;
+  }
+  .leaflet-control-zoom {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 0 12px 12px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .leaflet-control-zoom a {
+    width: 38px !important;
+    height: 38px !important;
+    line-height: 38px !important;
+    border-radius: 50% !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    color: #2B334D !important;
+    font-size: 20px !important;
+    font-weight: 500 !important;
+    border: 1px solid rgba(58, 84, 180, 0.14) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+  .leaflet-control-zoom a:active {
+    background: #E6EBF9 !important;
+  }
+  .leaflet-control-attribution {
+    background: rgba(255, 255, 255, 0.78) !important;
+    color: #464E66 !important;
+    font-size: 10px !important;
+    padding: 2px 6px !important;
+    border-top-left-radius: 8px !important;
+    backdrop-filter: blur(2px);
+  }
+  .leaflet-control-attribution a {
+    color: #3A54B4 !important;
+    text-decoration: none !important;
+  }
+  .pin-wrap {
+    background: transparent !important;
+    border: none !important;
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script src="leaflet.js"></script>
+<script>
+  (function () {
+    var loadedTiles = 0;
+    var failedTiles = 0;
+    var lastReportedState = '';
+
+    var pinSvg =
+      '<svg width="36" height="44" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+      '<path d="M18 2C9.716 2 3 8.716 3 17c0 10.667 13.125 23.68 14.12 24.64a1.28 1.28 0 0 0 1.76 0C19.875 40.68 33 27.667 33 17 33 8.716 26.284 2 18 2z" fill="#3A54B4" stroke="#FFFFFF" stroke-width="2.5"/>' +
+      '<circle cx="18" cy="17" r="6" fill="#FFFFFF"/>' +
+      '</svg>';
+
+    var pinIcon = L.divIcon({
+      className: 'pin-wrap',
+      html: pinSvg,
+      iconSize: [36, 44],
+      iconAnchor: [18, 42]
+    });
+
+    var map = L.map('map', {
+      center: [35.6892, 51.3890],
+      zoom: 12,
+      zoomControl: false,
+      attributionControl: false,
+      worldCopyJump: true
+    });
+
+    L.control.zoom({ position: 'bottomleft' }).addTo(map);
+    L.control.attribution({ position: 'bottomright', prefix: false })
+      .addAttribution('© OpenStreetMap contributors')
+      .addTo(map);
+
+    var marker = L.marker([35.6892, 51.3890], { icon: pinIcon, draggable: true }).addTo(map);
+
+    var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      minZoom: 2
+    }).addTo(map);
+
+    function reportTileState() {
+      if (!window.AndroidMap) return;
+      if (loadedTiles > 0) {
+        if (lastReportedState !== 'ok') {
+          lastReportedState = 'ok';
+          try { window.AndroidMap.onTileLoad(); } catch (e) {}
+        }
+      } else if (failedTiles >= 3) {
+        if (lastReportedState !== 'err') {
+          lastReportedState = 'err';
+          try { window.AndroidMap.onTileError(); } catch (e) {}
+        }
+      }
+    }
+
+    tiles.on('tileload', function () {
+      loadedTiles++;
+      failedTiles = 0;
+      reportTileState();
+    });
+
+    tiles.on('tileerror', function () {
+      failedTiles++;
+      reportTileState();
+    });
+
+    function emit(lat, lng) {
+      var wrapped = L.latLng(lat, lng).wrap();
+      if (window.AndroidMap) {
+        try {
+          window.AndroidMap.onPick(wrapped.lat, wrapped.lng);
+        } catch (e) {}
+      }
+    }
+
+    map.on('click', function (e) {
+      marker.setLatLng(e.latlng);
+      emit(e.latlng.lat, e.latlng.lng);
+    });
+
+    marker.on('dragend', function () {
+      var pos = marker.getLatLng();
+      emit(pos.lat, pos.lng);
+    });
+
+    window.setView = function (lat, lng, zoom) {
+      var la = parseFloat(lat);
+      var ln = parseFloat(lng);
+      if (isNaN(la) || isNaN(ln)) return;
+      var z = (typeof zoom === 'number' && !isNaN(zoom)) ? zoom : map.getZoom();
+      marker.setLatLng([la, ln]);
+      map.setView([la, ln], Math.max(2, Math.min(19, z)), { animate: true });
+    };
+
+    window.retryTiles = function () {
+      loadedTiles = 0;
+      failedTiles = 0;
+      lastReportedState = '';
+      tiles.redraw();
+    };
+  })();
+</script>
+</body>
+</html>
