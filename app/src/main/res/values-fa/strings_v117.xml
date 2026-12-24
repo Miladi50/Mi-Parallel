@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.17.0: searchable language & time zone pickers -->
+    <string name="picker_lang_hint">زبان نمایش‌داده‌شده به برنامه‌های داخل این فضا را انتخاب کنید.</string>
+    <string name="picker_search_lang">جستجوی زبان…</string>
+    <string name="picker_search_tz">جستجوی شهر، منطقه یا UTC…</string>
+    <string name="picker_tz_count">%1$d منطقه زمانی سیستم در دسترس است</string>
+    <string name="picker_follow_system">پیروی از تنظیمات گوشی</string>
+    <string name="picker_popular">پرکاربردها</string>
+    <string name="picker_all_zones">همهٔ منطقه‌های زمانی</string>
+    <string name="picker_no_results">موردی پیدا نشد</string>
+
+    <!-- v1.17.0: lightweight online map picker -->
+    <string name="map_search_hint">جستجوی شهر یا مکان…</string>
+    <string name="map_search_action">جستجوی آنلاین</string>
+    <string name="map_search_offline">برای جستجوی آنلاین مکان‌ها به اینترنت وصل شوید.</string>
+    <string name="map_offline_title">اتصال اینترنت برقرار نیست</string>
+    <string name="map_offline_body">برای مشاهده نقشه آنلاین شوید؛ شهرها و مختصات همچنان کار می‌کنند.</string>
+
+    <!-- v1.17.0: extra city presets -->
+    <string name="city_qeshm">قشم</string>
+    <string name="city_karaj">کرج</string>
+    <string name="city_ahvaz">اهواز</string>
+    <string name="city_qom">قم</string>
+    <string name="city_rasht">رشت</string>
+    <string name="city_yazd">یزد</string>
+    <string name="city_kerman">کرمان</string>
+    <string name="city_bandar_abbas">بندرعباس</string>
+    <string name="city_ankara">آنکارا</string>
+    <string name="city_abudhabi">ابوظبی</string>
+    <string name="city_doha">دوحه</string>
+    <string name="city_riyadh">ریاض</string>
+    <string name="city_muscat">مسقط</string>
+    <string name="city_baghdad">بغداد</string>
+    <string name="city_yerevan">ایروان</string>
+    <string name="city_baku">باکو</string>
+    <string name="city_tbilisi">تفلیس</string>
+    <string name="city_kabul">کابل</string>
+    <string name="city_frankfurt">فرانکفورت</string>
+    <string name="city_amsterdam">آمستردام</string>
+    <string name="city_madrid">مادرید</string>
+    <string name="city_rome">رم</string>
+    <string name="city_vienna">وین</string>
+    <string name="city_zurich">زوریخ</string>
+    <string name="city_stockholm">استکهلم</string>
+    <string name="city_moscow">مسکو</string>
+    <string name="city_losangeles">لس‌آنجلس</string>
+    <string name="city_toronto">تورنتو</string>
+    <string name="city_seoul">سئول</string>
+    <string name="city_singapore">سنگاپور</string>
+    <string name="city_bangkok">بانکوک</string>
+    <string name="city_kualalumpur">کوالالامپور</string>
+    <string name="city_beijing">پکن</string>
+    <string name="city_sydney">سیدنی</string>
+
+    <!-- v1.17.0: Google Services folder -->
+    <string name="gms_folder_title">سرویس‌های گوگل</string>
+    <string name="gms_folder_hint">برای باز کردن لمس کنید یا هر برنامه را خارج کنید</string>
+    <string name="gms_folder_eject_short">خارج کردن</string>
+    <string name="gms_folder_move_out">خارج کردن از پوشه</string>
+    <string name="gms_folder_move_in">برگرداندن به پوشه</string>
+    <string name="gms_folder_ejected">«%1$s» از پوشه سرویس‌های گوگل خارج شد</string>
+</resources>

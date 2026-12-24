@@ -217,7 +217,7 @@ fun AddAppsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Unit, onS
 /** Long-press on an app in the space. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit, onSelectMode: () -> Unit = {}) {
+fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, onDismiss: () -> Unit, onViewLog: () -> Unit, onSelectMode: () -> Unit = {}, allowSelectMode: Boolean = true) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -289,6 +289,15 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
             OptionRow(if (app.hidden) R.drawable.ms_visibility else R.drawable.ms_visibility_off, stringResource(if (app.hidden) R.string.space_unhide else R.string.space_hide), stringResource(R.string.space_hide_sub)) {
                 store.launchDetached { store.setHidden(app, !app.hidden) }; onDismiss()
             }
+            if (isGooglePackage(app.packageName)) {
+                OptionRow(
+                    R.drawable.ms_folder_open,
+                    stringResource(if (app.gmsUnfoldered) R.string.gms_folder_move_in else R.string.gms_folder_move_out),
+                    stringResource(R.string.gms_folder_title),
+                ) {
+                    store.launchDetached { store.setGmsUnfoldered(app, !app.gmsUnfoldered) }; onDismiss()
+                }
+            }
             SwitchLine(R.drawable.ms_lock, stringResource(R.string.space_antidetect), stringResource(R.string.space_antidetect_sub), antiDetect) { on ->
                 antiDetect = on
                 store.launchDetached { store.setAntiDetect(app, on) }
@@ -320,7 +329,9 @@ fun AppOptionsSheet(store: SpaceStore, app: SpaceApp, spaces: List<SpaceInfo>, o
             }
             OptionRow(R.drawable.ms_cleaning_services, stringResource(R.string.space_clear), stringResource(R.string.space_clear_sub)) { confirm = "clear" }
             OptionRow(R.drawable.ms_restart_alt, stringResource(R.string.space_reset), stringResource(R.string.space_reset_sub), danger = true) { confirm = "reset" }
-            OptionRow(R.drawable.ms_checklist, stringResource(R.string.space_select_more), stringResource(R.string.space_select_count, 1)) { onDismiss(); onSelectMode() }
+            if (allowSelectMode) {
+                OptionRow(R.drawable.ms_checklist, stringResource(R.string.space_select_more), stringResource(R.string.space_select_count, 1)) { onDismiss(); onSelectMode() }
+            }
             OptionRow(R.drawable.ms_description, stringResource(R.string.logs_view), stringResource(R.string.space_logs_sub)) { onViewLog() }
             OptionRow(R.drawable.ms_delete, stringResource(R.string.space_remove), stringResource(R.string.space_remove_sub), danger = true) { confirm = "remove" }
         }
@@ -463,52 +474,6 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (Str
     )
 }
 
-@Composable
-private fun LocationDialog(current: Pair<Double, Double>?, onDismiss: () -> Unit, onOk: (Pair<Double, Double>?) -> Unit) {
-    var lat by remember { mutableStateOf(current?.first?.toString() ?: "") }
-    var lng by remember { mutableStateOf(current?.second?.toString() ?: "") }
-    val la = lat.trim().replace('٫', '.').toDoubleOrNull()
-    val ln = lng.trim().replace('٫', '.').toDoubleOrNull()
-    val valid = la != null && ln != null && la in -90.0..90.0 && ln in -180.0..180.0
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.space_fake_location)) },
-        text = {
-            Column {
-                Text(stringResource(R.string.space_fake_location_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                // 1.11: one-tap cities; a "lat, lng" pair pasted into either field (as copied from a map) is split
-                Text(stringResource(R.string.loc_presets), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(6.dp))
-                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(LOCATION_PRESETS.size) { i ->
-                        val p = LOCATION_PRESETS[i]
-                        val picked = la == p.lat && ln == p.lng
-                        androidx.compose.material3.FilterChip(
-                            selected = picked,
-                            onClick = { lat = p.lat.toString(); lng = p.lng.toString() },
-                            label = { Text(stringResource(p.name)) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(lat, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lat = v } }, label = { Text(stringResource(R.string.space_latitude)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(lng, { v -> splitPair(v)?.let { lat = it.first; lng = it.second } ?: run { lng = v } }, label = { Text(stringResource(R.string.space_longitude)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(onClick = { onOk(la!! to ln!!) }, enabled = valid) { Text(stringResource(R.string.space_ok)) } },
-        dismissButton = {
-            Row {
-                if (current != null) TextButton(onClick = { onOk(null) }) { Text(stringResource(R.string.space_fake_location_clear)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-            }
-        },
-    )
-}
-
 /** Settings of one space plus the engine switches shared by all spaces. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -554,6 +519,8 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
     var spaceTz by remember(space.id) { mutableStateOf(store.spaceTz(space.id)) }
     var spaceOrient by remember(space.id) { mutableStateOf(store.spaceOrientation(space.id)) }
     var spaceFont by remember(space.id) { mutableStateOf(store.spaceFontScale(space.id)) }
+    var showLangPicker by remember { mutableStateOf(false) }
+    var showTzPicker by remember { mutableStateOf(false) }
     var spaceLocation by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -671,18 +638,16 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.outlineVariant.copy(alpha = 0.5f))
             Text(stringResource(R.string.space_prefs_section), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
-            Text(stringResource(R.string.space_lang_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                listOf("" to stringResource(R.string.space_lang_auto), "fa" to "فارسی", "en" to "EN", "ar" to "العربية", "tr" to "TR", "de" to "DE", "ru" to "RU").forEach { (code, label) ->
-                    FilterChip(selected = spaceLang == code, onClick = { spaceLang = code; store.setSpaceLang(space.id, code) }, label = { Text(label) })
-                }
-            }
-            Text(stringResource(R.string.space_tz_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
-                listOf("" to stringResource(R.string.space_tz_auto), "UTC" to "UTC", "Asia/Tehran" to "Tehran", "Europe/Istanbul" to "Istanbul", "Europe/Berlin" to "Berlin", "Asia/Dubai" to "Dubai", "America/New_York" to "NY").forEach { (tz, label) ->
-                    FilterChip(selected = spaceTz == tz, onClick = { spaceTz = tz; store.setSpaceTz(space.id, tz) }, label = { Text(label) })
-                }
-            }
+            OptionRow(
+                R.drawable.ms_language,
+                stringResource(R.string.space_lang_label),
+                spaceLanguageLabel(spaceLang),
+            ) { showLangPicker = true }
+            OptionRow(
+                R.drawable.ms_public,
+                stringResource(R.string.space_tz_label),
+                spaceTimeZoneLabel(spaceTz),
+            ) { showTzPicker = true }
             Text(stringResource(R.string.space_orient_label), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(vertical = 4.dp)) {
                 listOf(0 to stringResource(R.string.space_orient_auto), 1 to stringResource(R.string.space_orient_portrait), 2 to stringResource(R.string.space_orient_landscape)).forEach { (m, label) ->
@@ -730,6 +695,28 @@ fun SpaceSettingsSheet(store: SpaceStore, space: SpaceInfo, onDismiss: () -> Uni
             }
             OptionRow(R.drawable.ms_delete, stringResource(if (space.id == 0) R.string.space_empty_space else R.string.space_delete), stringResource(R.string.space_delete_sub), danger = true) { confirmDelete = true }
         }
+    }
+    if (showLangPicker) {
+        LanguagePickerSheet(
+            current = spaceLang,
+            onDismiss = { showLangPicker = false },
+            onPick = { code ->
+                showLangPicker = false
+                spaceLang = code
+                store.setSpaceLang(space.id, code)
+            },
+        )
+    }
+    if (showTzPicker) {
+        TimeZonePickerSheet(
+            current = spaceTz,
+            onDismiss = { showTzPicker = false },
+            onPick = { tz ->
+                showTzPicker = false
+                spaceTz = tz
+                store.setSpaceTz(space.id, tz)
+            },
+        )
     }
     if (spaceLocation) {
         val currentLoc = store.apps.value?.get(space.id)?.firstOrNull()?.fakeLocation
@@ -932,32 +919,6 @@ private fun stageText(s: com.milad.micloner.space.AddStage): String = stringReso
     com.milad.micloner.space.AddStage.FAILED -> R.string.stage_failed
 })
 
-
-/** 1.11: city shortcuts for the fake location (centre coordinates). */
-private data class LocPreset(val name: Int, val lat: Double, val lng: Double)
-
-private val LOCATION_PRESETS = listOf(
-    LocPreset(R.string.city_tehran, 35.6892, 51.3890),
-    LocPreset(R.string.city_mashhad, 36.2972, 59.6067),
-    LocPreset(R.string.city_isfahan, 32.6539, 51.6660),
-    LocPreset(R.string.city_shiraz, 29.5918, 52.5837),
-    LocPreset(R.string.city_tabriz, 38.0800, 46.2919),
-    LocPreset(R.string.city_kish, 26.5326, 53.9802),
-    LocPreset(R.string.city_istanbul, 41.0082, 28.9784),
-    LocPreset(R.string.city_dubai, 25.2048, 55.2708),
-    LocPreset(R.string.city_london, 51.5074, -0.1278),
-    LocPreset(R.string.city_paris, 48.8566, 2.3522),
-    LocPreset(R.string.city_berlin, 52.5200, 13.4050),
-    LocPreset(R.string.city_newyork, 40.7128, -74.0060),
-    LocPreset(R.string.city_tokyo, 35.6762, 139.6503),
-)
-
-/** "35.68, 51.38" / "35.68,51.38" / "geo:35.68,51.38" / "…@35.68,51.38,15z" -> the two numbers, else null. */
-private fun splitPair(v: String): Pair<String, String>? {
-    val m = Regex("(-?\\d{1,3}(?:[.٫]\\d+)?)\\s*[,،]\\s*(-?\\d{1,3}(?:[.٫]\\d+)?)").find(v) ?: return null
-    if (!v.contains(',') && !v.contains('،')) return null
-    return m.groupValues[1].replace('٫', '.') to m.groupValues[2].replace('٫', '.')
-}
 
 fun fmtBytes(b: Long): String {
     val u = arrayOf("B", "KB", "MB", "GB")

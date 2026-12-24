@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.17.0: searchable language & time zone pickers -->
+    <string name="picker_lang_hint">Choose the language reported to apps in this space.</string>
+    <string name="picker_search_lang">Search language…</string>
+    <string name="picker_search_tz">Search city, region, or UTC offset…</string>
+    <string name="picker_tz_count">%1$d system time zones available</string>
+    <string name="picker_follow_system">Follow phone setting</string>
+    <string name="picker_popular">Popular</string>
+    <string name="picker_all_zones">All time zones</string>
+    <string name="picker_no_results">No matching results found</string>
+
+    <!-- v1.17.0: lightweight online map picker -->
+    <string name="map_search_hint">Search city or place…</string>
+    <string name="map_search_action">Search online</string>
+    <string name="map_search_offline">Connect to the internet to search places online.</string>
+    <string name="map_offline_title">No internet connection</string>
+    <string name="map_offline_body">Go online to view the map. City shortcuts and coordinates still work.</string>
+
+    <!-- v1.17.0: extra city presets -->
+    <string name="city_qeshm">Qeshm</string>
+    <string name="city_karaj">Karaj</string>
+    <string name="city_ahvaz">Ahvaz</string>
+    <string name="city_qom">Qom</string>
+    <string name="city_rasht">Rasht</string>
+    <string name="city_yazd">Yazd</string>
+    <string name="city_kerman">Kerman</string>
+    <string name="city_bandar_abbas">Bandar Abbas</string>
+    <string name="city_ankara">Ankara</string>
+    <string name="city_abudhabi">Abu Dhabi</string>
+    <string name="city_doha">Doha</string>
+    <string name="city_riyadh">Riyadh</string>
+    <string name="city_muscat">Muscat</string>
+    <string name="city_baghdad">Baghdad</string>
+    <string name="city_yerevan">Yerevan</string>
+    <string name="city_baku">Baku</string>
+    <string name="city_tbilisi">Tbilisi</string>
+    <string name="city_kabul">Kabul</string>
+    <string name="city_frankfurt">Frankfurt</string>
+    <string name="city_amsterdam">Amsterdam</string>
+    <string name="city_madrid">Madrid</string>
+    <string name="city_rome">Rome</string>
+    <string name="city_vienna">Vienna</string>
+    <string name="city_zurich">Zurich</string>
+    <string name="city_stockholm">Stockholm</string>
+    <string name="city_moscow">Moscow</string>
+    <string name="city_losangeles">Los Angeles</string>
+    <string name="city_toronto">Toronto</string>
+    <string name="city_seoul">Seoul</string>
+    <string name="city_singapore">Singapore</string>
+    <string name="city_bangkok">Bangkok</string>
+    <string name="city_kualalumpur">Kuala Lumpur</string>
+    <string name="city_beijing">Beijing</string>
+    <string name="city_sydney">Sydney</string>
+
+    <!-- v1.17.0: Google Services folder -->
+    <string name="gms_folder_title">Google Services</string>
+    <string name="gms_folder_hint">Tap to open or move any app out of the folder</string>
+    <string name="gms_folder_eject_short">Move out</string>
+    <string name="gms_folder_move_out">Move out of folder</string>
+    <string name="gms_folder_move_in">Move back to folder</string>
+    <string name="gms_folder_ejected">%1$s moved out of Google Services</string>
+</resources>

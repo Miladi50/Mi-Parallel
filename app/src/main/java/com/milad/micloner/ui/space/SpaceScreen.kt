@@ -186,10 +186,13 @@ fun SpaceScreen(
     val space = spaces.firstOrNull { it.id == selected } ?: SpaceInfo(0, "", 0)
     var showHidden by remember { mutableStateOf(store.showHidden) }
     val apps = allApps?.get(selected).orEmpty().filter { showHidden || !it.hidden }
+    val regularApps = remember(apps) { apps.filter { !isGooglePackage(it.packageName) || it.gmsUnfoldered } }
+    val gmsInFolder = remember(apps) { apps.filter { isGooglePackage(it.packageName) && !it.gmsUnfoldered } }
     val hiddenCount = allApps?.get(selected).orEmpty().count { it.hidden }
 
     var adding by remember { mutableStateOf(false) }
     var optionsFor by remember { mutableStateOf<SpaceApp?>(null) }
+    var gmsFolderSpace by remember { mutableStateOf<Int?>(null) }
     var spaceSettings by remember { mutableStateOf(false) }
     var newSpace by remember { mutableStateOf(false) }
     var onboarding by remember { mutableStateOf(!store.onboardingDone) }
@@ -197,7 +200,7 @@ fun SpaceScreen(
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selecting by remember { mutableStateOf(false) }
     var groupConfirm by remember { mutableStateOf<String?>(null) }
-    val selectedApps = apps.filter { it.key in selection }
+    val selectedApps = regularApps.filter { it.key in selection }
     fun exitSelect() { selecting = false; selection = emptySet() }
 
     LaunchedEffect(Unit) { store.refresh() }
@@ -268,6 +271,7 @@ fun SpaceScreen(
                             onSettings = { selected = s.id; store.selectedSpace = s.id; spaceSettings = true },
                             onRename = { renameTarget = s },
                             onOpenGrid = { selected = s.id; store.selectedSpace = s.id; store.setHomeLayout(com.milad.micloner.space.LAYOUT_GRID) },
+                            onOpenGmsFolder = { gmsFolderSpace = s.id },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -298,7 +302,7 @@ fun SpaceScreen(
                     onSettings = { spaceSettings = true },
                     selecting = selecting,
                     onToggleSelect = { if (selecting) exitSelect() else selecting = true },
-                    canSelect = apps.isNotEmpty(),
+                    canSelect = regularApps.isNotEmpty(),
                     onToggleLayout = { exitSelect(); store.setHomeLayout(com.milad.micloner.space.LAYOUT_CARDS) },
                 )
             }
@@ -333,7 +337,7 @@ fun SpaceScreen(
             }
             if (store.available) {
                 val pkgsHere = apps.map { it.packageName }.toSet()
-                items(apps, key = { it.key }) { app ->
+                items(regularApps, key = { it.key }) { app ->
                     val lk = com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)
                     val l = launching[lk]
                     val job = jobs.lastOrNull { it.userId == app.userId && it.packageName == app.packageName }
@@ -367,6 +371,18 @@ fun SpaceScreen(
                             if (selecting) selection = selection + app.key else optionsFor = app
                         },
                     )
+                }
+                if (gmsInFolder.isNotEmpty()) {
+                    item(key = "gms_folder_$selected") {
+                        GoogleFolderTile(
+                            apps = gmsInFolder,
+                            accent = spaceColor(space.color),
+                            notifCount = gmsInFolder.sumOf { notifCounts[it.key] ?: 0 },
+                            selecting = selecting,
+                            modifier = Modifier.animateItem(),
+                            onClick = { gmsFolderSpace = selected },
+                        )
+                    }
                 }
                 // apps still being added (or that failed) get a tile of their own with the ring around the icon
                 val pending = jobs.filter { it.userId == selected && it.stage != com.milad.micloner.space.AddStage.DONE && it.packageName !in pkgsHere }
@@ -405,7 +421,7 @@ fun SpaceScreen(
         ) {
             SelectionBar(
                 count = selection.size,
-                onAll = { selection = apps.map { it.key }.toSet() },
+                onAll = { selection = regularApps.map { it.key }.toSet() },
                 onNone = { selection = emptySet() },
                 onStop = {
                     val targets = selectedApps
@@ -490,7 +506,35 @@ fun SpaceScreen(
             onDismiss = { optionsFor = null },
             onViewLog = { optionsFor = null; onViewLog(app.packageName) },
             onSelectMode = { optionsFor = null; selecting = true; selection = setOf(app.key) },
+            allowSelectMode = !isGooglePackage(app.packageName) || app.gmsUnfoldered,
         )
+    }
+    gmsFolderSpace?.let { folderUserId ->
+        val folderApps = allApps?.get(folderUserId).orEmpty()
+            .filter { (showHidden || !it.hidden) && isGooglePackage(it.packageName) && !it.gmsUnfoldered }
+        LaunchedEffect(folderUserId, folderApps.isEmpty()) {
+            if (folderApps.isEmpty()) gmsFolderSpace = null
+        }
+        if (folderApps.isNotEmpty()) {
+            GoogleFolderSheet(
+                apps = folderApps,
+                onDismiss = { gmsFolderSpace = null },
+                onLaunch = { app ->
+                    gmsFolderSpace = null
+                    val l = launching[com.milad.micloner.space.LaunchTracker.key(app.packageName, app.userId)]
+                    if (l != null && l.failed) launchError = app else if (l == null) launchInSpace(context, store, app)
+                },
+                onOptions = { app ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    gmsFolderSpace = null
+                    optionsFor = app
+                },
+                onEject = { app ->
+                    store.launchDetached { store.setGmsUnfoldered(app, true) }
+                    Toast.makeText(context, context.getString(R.string.gms_folder_ejected, app.title), Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
     if (spaceSettings) SpaceSettingsSheet(store, space, onDismiss = { spaceSettings = false })
     // 1.10: "Reset space to factory" progress, then a snackbar with the result
