@@ -1,18 +1,8 @@
 package com.milad.micloner.ui.space
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
-import android.view.MotionEvent
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +58,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.milad.micloner.R
@@ -200,40 +190,8 @@ private suspend fun searchNominatim(query: String, lang: String, userAgent: Stri
     }
 }
 
-private class MapJsBridge(
-    private val mainHandler: Handler,
-    private val onPick: (Double, Double) -> Unit,
-    private val onTileLoad: () -> Unit,
-    private val onTileError: () -> Unit,
-) {
-    @JavascriptInterface
-    fun onPick(lat: Double, lng: Double) {
-        mainHandler.post { onPick.invoke(lat, lng) }
-    }
-
-    @JavascriptInterface
-    fun onTileLoad() {
-        mainHandler.post { onTileLoad.invoke() }
-    }
-
-    @JavascriptInterface
-    fun onTileError() {
-        mainHandler.post { onTileError.invoke() }
-    }
-}
-
 private fun formatCoord(v: Double): String = String.format(Locale.US, "%.4f", v)
 
-private fun destroyMapWebView(wv: WebView?) {
-    if (wv == null) return
-    runCatching {
-        wv.removeJavascriptInterface("AndroidMap")
-        wv.stopLoading()
-        wv.destroy()
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun LocationDialog(
     current: Pair<Double, Double>?,
@@ -243,14 +201,22 @@ fun LocationDialog(
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val uaTag = remember(context) { appVersionTag(context) }
 
-    var lat by remember { mutableStateOf(current?.let { formatCoord(it.first) } ?: "35.6892") }
-    var lng by remember { mutableStateOf(current?.let { formatCoord(it.second) } ?: "51.3890") }
+    val initialLat = current?.first ?: 35.6892
+    val initialLng = current?.second ?: 51.3890
+
+    var lat by remember { mutableStateOf(formatCoord(initialLat)) }
+    var lng by remember { mutableStateOf(formatCoord(initialLng)) }
     val la = lat.trim().replace('٫', '.').toDoubleOrNull()
     val ln = lng.trim().replace('٫', '.').toDoubleOrNull()
     val valid = la != null && ln != null && la in -90.0..90.0 && ln in -180.0..180.0
+
+    var cameraLat by remember { mutableStateOf(initialLat) }
+    var cameraLng by remember { mutableStateOf(initialLng) }
+    var cameraZoom by remember { mutableIntStateOf(12) }
+    var cameraSeq by remember { mutableIntStateOf(0) }
+    var retryKey by remember { mutableIntStateOf(0) }
 
     var searchQuery by remember { mutableStateOf("") }
     var searchingOnline by remember { mutableStateOf(false) }
@@ -260,8 +226,6 @@ fun LocationDialog(
 
     var isOffline by remember { mutableStateOf(!hasInternetCapability(context)) }
     var tileError by remember { mutableStateOf(false) }
-    var mapReady by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val presetNames = remember(context) {
         LOCATION_PRESETS.map { it to context.getString(it.name) }
@@ -278,11 +242,11 @@ fun LocationDialog(
         searchingOnline = false
     }
 
-    fun moveMap(targetLat: Double, targetLng: Double, zoom: Int? = null) {
-        val wv = webViewRef ?: return
-        if (!mapReady) return
-        val z = zoom?.toString() ?: "null"
-        wv.evaluateJavascript("window.setView && window.setView($targetLat, $targetLng, $z);", null)
+    fun moveMap(targetLat: Double, targetLng: Double, zoom: Int = 12) {
+        cameraLat = targetLat
+        cameraLng = targetLng
+        cameraZoom = zoom
+        cameraSeq++
     }
 
     fun triggerOnlineSearch() {
@@ -317,21 +281,15 @@ fun LocationDialog(
 
     fun retryMap() {
         val online = hasInternetCapability(context)
-        val wasOffline = isOffline
         isOffline = !online
         tileError = false
-        if (online && !wasOffline) {
-            webViewRef?.evaluateJavascript("window.retryTiles && window.retryTiles();", null)
+        if (online) {
+            retryKey++
         }
     }
 
     DisposableEffect(Unit) {
-        onDispose {
-            cancelOnlineSearch()
-            destroyMapWebView(webViewRef)
-            webViewRef = null
-            mapReady = false
-        }
+        onDispose { cancelOnlineSearch() }
     }
 
     Dialog(
@@ -471,77 +429,31 @@ fun LocationDialog(
                         .border(1.dp, c.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!isOffline) {
-                        AndroidView(
+                    if (!showOfflineCard) {
+                        NativeOsmMapView(
+                            selectedLat = la ?: initialLat,
+                            selectedLng = ln ?: initialLng,
+                            cameraLat = cameraLat,
+                            cameraLng = cameraLng,
+                            cameraZoom = cameraZoom,
+                            cameraSeq = cameraSeq,
+                            retryKey = retryKey,
+                            userAgent = uaTag,
                             modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    webViewRef = this
-                                    settings.apply {
-                                        javaScriptEnabled = true
-                                        domStorageEnabled = false
-                                        allowFileAccess = false
-                                        allowContentAccess = false
-                                        @Suppress("DEPRECATION")
-                                        allowFileAccessFromFileURLs = false
-                                        @Suppress("DEPRECATION")
-                                        allowUniversalAccessFromFileURLs = false
-                                        cacheMode = WebSettings.LOAD_DEFAULT
-                                        userAgentString = "$userAgentString $uaTag"
-                                    }
-                                    setOnTouchListener { v, event ->
-                                        when (event.actionMasked) {
-                                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
-                                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
-                                        }
-                                        false
-                                    }
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            mapReady = true
-                                            val curLa = lat.trim().replace('٫', '.').toDoubleOrNull() ?: 35.6892
-                                            val curLn = lng.trim().replace('٫', '.').toDoubleOrNull() ?: 51.3890
-                                            view?.evaluateJavascript("window.setView && window.setView($curLa, $curLn, 12);", null)
-                                        }
-                                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                                            // Tile errors are aggregated by index.html (requires 3+ failures and 0 loaded tiles)
-                                            // so a single transient slow tile never replaces a working map with the offline card.
-                                            if (request?.isForMainFrame == true) {
-                                                tileError = true
-                                            }
-                                        }
-                                    }
-                                    addJavascriptInterface(
-                                        MapJsBridge(
-                                            mainHandler = mainHandler,
-                                            onPick = { pLat, pLng ->
-                                                lat = formatCoord(pLat)
-                                                lng = formatCoord(pLng)
-                                            },
-                                            onTileLoad = {
-                                                tileError = false
-                                                isOffline = false
-                                            },
-                                            onTileError = {
-                                                if (!hasInternetCapability(ctx)) {
-                                                    isOffline = true
-                                                } else {
-                                                    tileError = true
-                                                }
-                                            },
-                                        ),
-                                        "AndroidMap",
-                                    )
-                                    loadUrl("file:///android_asset/map/index.html")
+                            onPick = { pLat, pLng ->
+                                lat = formatCoord(pLat)
+                                lng = formatCoord(pLng)
+                            },
+                            onAllTilesFailed = {
+                                if (!hasInternetCapability(context)) {
+                                    isOffline = true
+                                } else {
+                                    tileError = true
                                 }
                             },
-                            onRelease = { wv ->
-                                destroyMapWebView(wv)
-                                if (webViewRef === wv) {
-                                    webViewRef = null
-                                    mapReady = false
-                                }
+                            onAnyTileLoaded = {
+                                tileError = false
+                                isOffline = false
                             },
                         )
                     }
